@@ -1,0 +1,17 @@
+
+===== COL07 FEATmax=127 =====
+  SetOutputReport(id4,65B cmd03): fail 1
+
+===== COL08 FEATmax=1921 =====
+  SetOutputReport(id4,65B cmd03): fail 1
+
+===== COL03 FEATmax=6 =====
+  SetOutputReport(id4,65B cmd03): fail 1
+
+===== COL05 FEATmax=505 =====
+  id=9: 09 00 00 00 00 00 00 35 00 00 00 2b 00 00 00 39 00 00 02 00 00 00 01 00 00 00 00 29 00 00 00 1e 00 00 00 14 00 00 00 04 00 00 00 1d 00 00 08 00
+  SetOutputReport(id4,65B cmd03): fail 1
+
+===== COL06 FEATmax=42 =====
+  id=10: 0a 02 01 03 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  SetOutputReport(id4,65B cmd03): fail 1

@@ -1,0 +1,15 @@
+{
+  "name": "k552-control",
+  "version": "1.0.0",
+  "description": "Redragon K552W-KR RGB controller (reverse engineered)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^33.2.0"
+  },
+  "dependencies": {
+    "koffi": "^3.3.8"
+  }
+}

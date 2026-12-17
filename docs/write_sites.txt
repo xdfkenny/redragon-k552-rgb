@@ -1,0 +1,199 @@
+API -> global:
+  0x6ee43c = 'H'
+  0x6ee440 = 'Debug'
+  0x6ee444 = 'Init'
+  0x6ee448 = 'End'
+  0x6ee44c = 'RequestGetDeviceCount'
+  0x6ee450 = 'DeleteRequestFromUnitId'
+  0x6ee454 = 'DeleteRequestFromHandle'
+  0x6ee458 = 'RequestWrite'
+  0x6ee45c = 'RequestWriteOne'
+  0x6ee460 = 'RequestStatusWrite'
+  0x6ee464 = 'RequestStatusGet'
+  0x6ee468 = 'RequestAsyncRead'
+  0x6ee46c = 'RequestStatusSetFeature'
+
+============================== calls to [0x6ee45c] (1 sites)
+
+--- call site 0x43575e:
+  00435600  movzx ebx, byte ptr [ecx + eax]
+  00435604  movzx ebx, byte ptr [ebx + 0x655fa8]
+  0043560B  add edx, ebx
+  0043560D  movzx ebx, byte ptr [ecx + eax + 1]
+  00435612  movzx ebx, byte ptr [ebx + 0x655fa8]
+  00435619  add eax, 2
+  0043561C  add esi, ebx
+  0043561E  cmp eax, edi
+  00435620  jb 0x435600
+  00435622  mov edi, dword ptr [ebp + 0x10]
+  00435625  pop ebx
+  00435626  cmp eax, edi
+  00435628  jae 0x435638
+  0043562A  movzx eax, byte ptr [eax + ecx]
+  0043562E  movzx ecx, byte ptr [eax + 0x655fa8]
+  00435635  add dword ptr [ebp + 8], ecx
+  00435638  lea eax, [esi + edx]
+  0043563B  add eax, dword ptr [ebp + 8]
+  0043563E  pop edi
+  0043563F  pop esi
+  00435640  pop ebp
+  00435641  ret 
+  00435642  int3 
+  00435643  int3 
+  00435644  int3 
+  00435645  int3 
+  00435646  int3 
+  00435647  int3 
+  00435648  int3 
+  00435649  int3 
+  0043564A  int3 
+  0043564B  int3 
+  0043564C  int3 
+  0043564D  int3 
+  0043564E  int3 
+  0043564F  int3 
+  00435650  push esi
+  00435651  push 0x650b64
+  00435656  push 0x6560e8
+  0043565B  call 0x5f297f
+  00435660  movzx ecx, byte ptr [0x6ee5bc]
+  00435667  movzx edx, byte ptr [0x6ee5bb]
+  0043566E  mov esi, eax
+  00435670  movzx eax, byte ptr [0x6ee5bd]
+  00435677  push eax
+  00435678  movzx eax, byte ptr [0x6ee5ba]
+  0043567F  push ecx
+  00435680  movzx ecx, byte ptr [0x6ee5b9]
+  00435687  push edx
+  00435688  movzx edx, byte ptr [0x6ee5b8]
+  0043568F  push eax
+  00435690  movzx eax, byte ptr [0x6ee5b7]
+  00435697  push ecx
+  00435698  movzx ecx, byte ptr [0x6ee5b6]
+  0043569F  push edx
+  004356A0  movzx edx, byte ptr [0x6ee5b5]
+  004356A7  push eax
+  004356A8  movzx eax, byte ptr [0x6ee5b4]
+  004356AF  push ecx
+  004356B0  push edx
+  004356B1  push eax
+  004356B2  push 0x6560a8
+  004356B7  push esi
+  004356B8  call 0x5f2adb
+  004356BD  push esi
+  004356BE  call 0x5f26b9
+  004356C3  add esp, 0x3c
+  004356C6  pop esi
+  004356C7  ret 
+  004356C8  int3 
+  004356C9  int3 
+  004356CA  int3 
+  004356CB  int3 
+  004356CC  int3 
+  004356CD  int3 
+  004356CE  int3 
+  004356CF  int3 
+  004356D0  ret 
+  004356D1  int3 
+  004356D2  int3 
+  004356D3  int3 
+  004356D4  int3 
+  004356D5  int3 
+  004356D6  int3 
+  004356D7  int3 
+  004356D8  int3 
+  004356D9  int3 
+  004356DA  int3 
+  004356DB  int3 
+  004356DC  int3 
+  004356DD  int3 
+  004356DE  int3 
+  004356DF  int3 
+  004356E0  ret 
+  004356E1  int3 
+  004356E2  int3 
+  004356E3  int3 
+  004356E4  int3 
+  004356E5  int3 
+  004356E6  int3 
+  004356E7  int3 
+  004356E8  int3 
+  004356E9  int3 
+  004356EA  int3 
+  004356EB  int3 
+  004356EC  int3 
+  004356ED  int3 
+  004356EE  int3 
+  004356EF  int3 
+  004356F0  push esi
+  004356F1  push 2
+  004356F3  push 0x6ee5ac
+  004356F8  push 4
+  004356FA  push 0x656114
+  004356FF  push 4
+  00435701  push 0x656110
+  00435706  push 0x10
+  00435708  push 0x656100
+  0043570D  push 0
+  0043570F  call 0x4355e0
+  00435714  add esp, 0xc
+  00435717  push eax
+  00435718  call 0x4355e0
+  0043571D  add esp, 0xc
+  00435720  push eax
+  00435721  call 0x4355e0
+  00435726  add esp, 0xc
+  00435729  push eax
+  0043572A  call 0x4355e0
+  0043572F  mov esi, eax
+  00435731  mov eax, dword ptr [0x6ee5b0]
+  00435736  add esp, 0xc
+  00435739  push eax
+  0043573A  call dword ptr [0x6ee44c]
+  00435740  mov ecx, dword ptr [0x656110]
+  00435746  push 0x6ee5b0
+  0043574B  push esi
+  0043574C  push 2
+  0043574E  push 0x6ee5ac
+  00435753  push 0x4c4544
+  00435758  push ecx
+  00435759  push 0x656100
+  0043575E  call dword ptr [0x6ee45c]
+  00435764  pop esi
+  00435765  ret 
+  00435766  int3 
+  00435767  int3 
+  00435768  int3 
+  00435769  int3 
+  0043576A  int3 
+  0043576B  int3 
+  0043576C  int3 
+  0043576D  int3 
+  0043576E  int3 
+  0043576F  int3 
+  00435770  ret 
+  00435771  int3 
+  00435772  int3 
+  00435773  int3 
+  00435774  int3 
+  00435775  int3 
+  00435776  int3 
+  00435777  int3 
+  00435778  int3 
+  00435779  int3 
+  0043577A  int3 
+  0043577B  int3 
+  0043577C  int3 
+  0043577D  int3 
+  0043577E  int3 
+  0043577F  int3 
+  00435780  push ebp
+  00435781  mov ebp, esp
+  00435783  push ebx
+  00435784  push edi
+  00435785  mov edi, dword ptr [ebp + 8]
+  00435788  mov eax, 1
+  0043578D  xor ebx, ebx
+  0043578F  cmp word ptr [edi + 0x1f6], ax
+
+============================== calls to [0x6ee460] (0 sites)

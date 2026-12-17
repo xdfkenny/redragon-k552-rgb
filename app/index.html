@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>K552 Control</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>K552 Control <span class="sub">reverse engineered · 258A:002A</span></h1>
+    <button id="connectBtn">Connect keyboard</button>
+    <span id="status" class="status">disconnected</span>
+  </header>
+
+  <main>
+    <section id="effectsPanel" class="panel">
+      <h2>Lighting effects</h2>
+      <div class="modeGrid" id="modeGrid"></div>
+      <div class="sliders">
+        <label>Brightness <span id="briVal">2</span>
+          <input type="range" id="brightness" min="0" max="4" value="2" />
+        </label>
+        <label>Speed <span id="spdVal">3</span> <small>(0 = fastest)</small>
+          <input type="range" id="speed" min="0" max="5" value="3" />
+        </label>
+        <label>Direction
+          <select id="direction">
+            <option>0</option><option>1</option><option>2</option><option selected>3</option>
+          </select>
+        </label>
+      </div>
+      <div class="quickRow">
+        <button class="quick" data-act="off">Off (brightness 0)</button>
+        <button class="quick" data-act="factory">Factory default</button>
+        <button class="quick" data-act="refresh">Read current</button>
+      </div>
+      <p class="note">Mode appearances verified optically: 1 pastel wave · 2 dark/off · 3 rainbow fixed · 4 rainbow cycle · 5 soft breathe · 6 rainbow static · 7 reactive-ish · 8 rainbow bright</p>
+    </section>
+
+    <section id="painterPanel" class="panel">
+      <h2>Per-key painter
+        <span class="warn">⚠ this firmware stores streamed palettes but does not render them (see PROTOCOL.md §3) — kept for future revisions / Linux hidraw</span>
+      </h2>
+      <div class="tools">
+        <input type="color" id="brush" value="#ff0044" title="Brush color" />
+        <button id="fillAll">Fill all</button>
+        <button id="clearAll">Clear</button>
+        <button id="sendBtn" class="accent">Send to keyboard</button>
+        <span id="paintStatus"></span>
+      </div>
+      <div id="keyboard"></div>
+      <div id="extraSlots"></div>
+    </section>
+  </main>
+
+  <footer><span id="log"></span></footer>
+  <script src="renderer.js"></script>
+</body>
+</html>
