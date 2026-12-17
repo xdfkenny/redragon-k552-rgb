@@ -1,28 +1,95 @@
-# Redragon K552 (K552W-KR) RGB Protocol & Controller
+# redragon-k552-rgb
 
-Reverse-engineered USB HID RGB protocol, Python CLI (`k552.py`), Electron desktop controller (`app/`), and hardware validation notes for the **Redragon K552 / K552W-KR Kumara RGB** (`VID 0x258A`, `PID 0x002A`, SinoWealth `SH68F90A` / `BYK916`).
+<p align="center">
+  <a href="https://github.com/xdfkenny/redragon-k552-rgb/actions/workflows/ci.yml"><img src="https://github.com/xdfkenny/redragon-k552-rgb/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10+-3776AB.svg" alt="Python 3.10+" /></a>
+  <a href="https://www.electronjs.org/"><img src="https://img.shields.io/badge/Electron-33-47848F.svg" alt="Electron 33" /></a>
+  <a href="https://koffi.dev/"><img src="https://img.shields.io/badge/HID-Windows%20FFI%20(koffi)-0078D6.svg" alt="Windows HID FFI" /></a>
+</p>
 
-## Contents
+> Reverse-engineered USB HID RGB protocol, Python CLI, and Electron desktop controller for the Redragon K552 / K552W-KR Kumara RGB keyboard.
 
-- [`PROTOCOL.md`](PROTOCOL.md) — Full HID topology, report formats (COL05 keymap, COL06 lighting config, COL07 per-key RGB stream), and firmware notes verified live on hardware.
-- [`VALIDATION.md`](VALIDATION.md) — Optical/hardware validation summary.
-- [`k552.py`](k552.py) — Standalone Windows Python CLI for reading/writing lighting effects, brightness, speed, direction, colors, and keymaps.
-- [`app/`](app/) — Electron + `koffi` desktop GUI (no native C++ compiler required).
-- [`scripts/`](scripts/) — Reverse-engineering probe & analysis scripts.
+**redragon-k552-rgb** documents and implements the vendor HID feature-report protocol for the **Redragon K552W-KR** (`VID 0x258A`, `PID 0x002A`, SinoWealth `SH68F90A` / `BYK916`). Every report layout, mode ID, and parameter bound was recovered by live probing + static analysis of the vendor `HidServ.dll` and optically verified on physical hardware.
 
-## Quick Start
+---
 
-### Python CLI (Windows)
+## Features
 
-```bash
-pip install pywinusb
-python k552.py info
-python k552.py mode 6
-python k552.py color ff00aa
-python k552.py brightness 4
+- **Documented HID protocol** — complete specification of interface 1 (`usage page 0xFF00`) collections: `COL05` (505-byte key→LED slot map), `COL06` (42-byte live lighting config), and `COL07` (127-byte per-key RGB stream, 42 keys/chunk).
+- **Standalone Python CLI (`k552.py`)** — read/write lighting modes (`wave`, `wave2`, `wheel`, `spectrum`, `breathing`, `static`, `reactive`, `ripple`, `custom`), brightness (`0–4`), speed (`0–5`), direction (`0–3`), RGB color, keymap dumps, and an automated restore-safe demo.
+- **Zero-compiler Electron GUI (`app/`)** — uses `koffi` FFI straight into `hid.dll` and `kernel32.dll` (no node-gyp or C++ toolchain required), enumerates HID instances from the Windows registry, and renders an interactive keyboard from the live `COL05` slot map.
+- **Cross-platform protocol helpers** — packet builders, clamping, RGB chunk packing, and keymap decoding in `k552.py` are pure Python with lazy Windows HID loading so tests run on Linux CI as well as Windows.
+- **Reproducible RE scripts** — full numbered probe, descriptor dump, disassembly, and validation pipeline under `scripts/` and `wsl/`.
+
+---
+
+## Architecture
+
+```mermaid
+graph LR
+  CLI[k552.py · Python CLI] -->|ctypes hid.dll| WINHID[Windows HID Interface 1 · 0xFF00]
+  UI[app/renderer.js · Electron UI] -->|IPC preload| MAIN[app/main.js + app/hid.js · koffi FFI]
+  MAIN -->|hid.dll / kernel32.dll| WINHID
+  WINHID -->|Report 9 · 505 B| COL05[COL05 · Key-to-LED Slot Map]
+  WINHID -->|Report 10 · 42 B| COL06[COL06 · Live Lighting Config]
+  WINHID -->|Report 11 · 127 B x3| COL07[COL07 · Per-Key RGB Stream]
 ```
 
-### Desktop App (Windows)
+| Collection | Report ID | Length | Access | Purpose |
+|---|---|---|---|---|
+| `COL05` | `9` | 505 B | read | 126-slot key → LED table (4 bytes/record) |
+| `COL06` | `10` | 42 B | read / write | Live effect mode, brightness, speed, direction, RGB color |
+| `COL07` | `11` | 127 B | write-only | Per-key RGB stream (3 chunks × 42 keys) |
+
+---
+
+## Repository layout
+
+```text
+k552.py                 Python CLI + pure protocol builders/parsers (Windows HID backend)
+app/
+  main.js               Electron main process and IPC bridge (closes HID handles on quit)
+  hid.js                koffi FFI wrapper for hid.dll + registry-based HID enumeration
+  preload.js            contextBridge API surface
+  renderer.js           interactive keyboard UI built from live COL05 slot map
+  index.html / styles.css
+  README.md             desktop app notes
+scripts/                numbered RE scripts (01_enumerate.py .. 22_camera_watchdog.py)
+wsl/                    Linux / WSL hidraw EVision V2 probe scripts
+docs/                   captured descriptors, probe logs, write sites, visual validation notes
+tests/
+  test_k552.py          unit tests for config clamping, RGB chunking, and keymap parsing
+PROTOCOL.md             full reverse-engineered protocol specification
+VALIDATION.md           hardware and optical validation summary
+```
+
+---
+
+## Getting started
+
+### Prerequisites
+
+| Tool | Version | Used for |
+|---|---|---|
+| Windows 10/11 | x64 | live USB HID access (`hid.dll`) |
+| Python | 3.10+ | `k552.py` CLI (`pip install pywinusb`) and unit tests |
+| Node.js | 22+ | Electron desktop app (`app/`) |
+
+### Python CLI
+
+```bash
+git clone https://github.com/xdfkenny/redragon-k552-rgb.git && cd redragon-k552-rgb
+pip install pywinusb
+
+python k552.py info                 # read current lighting config
+python k552.py mode 6               # static mode
+python k552.py color ff00aa         # hex RGB color
+python k552.py brightness 4         # 0..4
+python k552.py rainbow              # spectrum cycle
+python k552.py keymap               # dump live key->LED slot table
+```
+
+### Desktop app
 
 ```bash
 cd app
@@ -30,8 +97,37 @@ npm install
 npm start
 ```
 
-## Tests
+Click **Connect keyboard** to open the live HID collections directly without a device chooser dialog.
 
-```bash
-python -m unittest discover -s tests -v
-```
+---
+
+## Development
+
+| Area | Command |
+|---|---|
+| Protocol unit tests | `python -m unittest discover -s tests -v` |
+| Python syntax check | `python -m py_compile k552.py` |
+| Electron JS syntax check | `node --check app/main.js && node --check app/hid.js && node --check app/preload.js && node --check app/renderer.js` |
+
+---
+
+## Known limitations
+
+> [!NOTE]
+> This K552W-KR firmware revision **stores** streamed per-key palettes sent to `COL07` (report 11), but renders only its *saved* onboard palette (written by the vendor tool over output reports blocked by this HID descriptor on Windows). All 8 onboard effects, brightness, speed, direction, mode colors, and keymap reads work live; see [`PROTOCOL.md`](PROTOCOL.md) §3/§8 for full details.
+
+- Vendor firmware binaries, stock dumps (`*.hex`, `*.bin`), and webcam frames are intentionally excluded from source control via `.gitignore`.
+
+---
+
+## Documentation
+
+- [`PROTOCOL.md`](PROTOCOL.md) — HID topology, byte-level report layouts, and firmware notes.
+- [`VALIDATION.md`](VALIDATION.md) — optical verification log.
+- [`app/README.md`](app/README.md) — Electron controller architecture.
+
+---
+
+<p align="center">
+  <sub>redragon-k552-rgb · Hardware-verified HID RGB protocol and controller for the Redragon K552.</sub>
+</p>
