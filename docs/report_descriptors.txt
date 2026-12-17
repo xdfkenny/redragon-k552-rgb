@@ -1,0 +1,28 @@
+
+PATH: \\?\hid#vid_258a&pid_002a&mi_01&col01#9&6175bf7&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}
+CAPS: UP=0x01 U=0x80 IN=2 OUT=0 FEAT=0
+(no physical descriptor)
+
+PATH: \\?\hid#vid_258a&pid_002a&mi_01&col07#9&6175bf7&0&0006#{4d1e55b2-f16f-11cf-88cb-001111000030}
+CAPS: UP=0xFF00 U=0x01 IN=0 OUT=0 FEAT=127
+(no physical descriptor)
+
+PATH: \\?\hid#vid_258a&pid_002a&mi_01&col02#9&6175bf7&0&0001#{4d1e55b2-f16f-11cf-88cb-001111000030}
+CAPS: UP=0x0C U=0x01 IN=3 OUT=0 FEAT=0
+(no physical descriptor)
+
+PATH: \\?\hid#vid_258a&pid_002a&mi_01&col08#9&6175bf7&0&0007#{4d1e55b2-f16f-11cf-88cb-001111000030}
+CAPS: UP=0xFF00 U=0x01 IN=0 OUT=0 FEAT=1921
+(no physical descriptor)
+
+PATH: \\?\hid#vid_258a&pid_002a&mi_01&col03#9&6175bf7&0&0002#{4d1e55b2-f16f-11cf-88cb-001111000030}
+CAPS: UP=0xFF00 U=0x01 IN=0 OUT=0 FEAT=6
+(no physical descriptor)
+
+PATH: \\?\hid#vid_258a&pid_002a&mi_01&col05#9&6175bf7&0&0004#{4d1e55b2-f16f-11cf-88cb-001111000030}
+CAPS: UP=0xFF00 U=0x01 IN=0 OUT=0 FEAT=505
+(no physical descriptor)
+
+PATH: \\?\hid#vid_258a&pid_002a&mi_01&col06#9&6175bf7&0&0005#{4d1e55b2-f16f-11cf-88cb-001111000030}
+CAPS: UP=0xFF00 U=0x01 IN=0 OUT=0 FEAT=42
+(no physical descriptor)

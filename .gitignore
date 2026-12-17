@@ -1,0 +1,22 @@
+# Vendor binaries, firmware dumps, and third-party downloads
+*.hex
+*.bin
+*.exe
+*.tar.gz
+sinowisp/
+backups/
+downloads/
+prior-art/
+sdcc_rss*.xml
+
+# Webcam validation captures & logs
+docs/*.png
+*.log
+app/*.log
+
+# Dependencies & caches
+node_modules/
+app/node_modules/
+__pycache__/
+*.pyc
+.venv/

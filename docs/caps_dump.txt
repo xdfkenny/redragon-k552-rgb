@@ -1,0 +1,20 @@
+collections: 7
+
+COL01: FEATmax=0 IN=2
+
+COL07: FEATmax=127 IN=0
+  VALUE  fid=11 up=0xFF00 usage=01..FF00 (range) bitSz=2 cnt=0
+
+COL02: FEATmax=0 IN=3
+
+COL08: FEATmax=1921 IN=0
+  VALUE  fid=12 up=0xFF00 usage=01..FF00 (range) bitSz=2 cnt=0
+
+COL03: FEATmax=6 IN=0
+  VALUE  fid=5 up=0xFF00 usage=01..FF00 (range) bitSz=2 cnt=0
+
+COL05: FEATmax=505 IN=0
+  VALUE  fid=9 up=0xFF00 usage=01..FF00 (range) bitSz=2 cnt=0
+
+COL06: FEATmax=42 IN=0
+  VALUE  fid=10 up=0xFF00 usage=01..FF00 (range) bitSz=2 cnt=0
