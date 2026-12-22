@@ -29,7 +29,7 @@ browser gives the same simulated UI (no Electron needed).
 | Live preview | animated TKL keyboard approximating the optical table in `PROTOCOL.md`; pause/resume; honours reduced motion |
 | Off / Factory default / Read current | quick actions |
 | Keymap (slot table) | read from report 9 (COL05), auto-refreshes layout slots |
-| Per-key painter | click keys (auto-enters custom 0x14), fill/clear, stream 3 × 42-key chunks to report 11 (COL07) — **see caveat** |
+| Per-key painter | click keys (auto-enters custom 0x14), fill/clear, stream 3 × 42-key chunks to report 11 (COL07); palette + brush persist in localStorage — **see caveat** |
 
 ## Known firmware limitation
 
@@ -54,6 +54,12 @@ Details: `../PROTOCOL.md` §3/§8.
 - `index.html` / `styles.css` — dark "lighting rig" shell: stage, presets, effects, painter
 
 Tests: `node --test ../tests/protocol.test.js` (protocol + simulated device).
+
+The simulated device also covers the failure path: if `window.api.connect()` fails
+(no keyboard, wrong platform, macOS/Linux), the renderer switches to simulation and
+keeps the reason visible in the status bar (e.g. `keyboard not reachable (HID backend
+unavailable on darwin) · simulated K552`). `prefers-reduced-motion` pauses the
+preview animation automatically.
 
 Verification: every control was exercised end-to-end (UI click → HID write →
 LED render) and observed through the user's GoPro webcam feed.

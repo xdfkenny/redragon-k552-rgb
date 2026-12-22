@@ -38,6 +38,25 @@
     direction: 3
   };
 
+  /* painter palette + brush persist between sessions */
+  const PALETTE_KEY = 'k552.painter.v1';
+  const HEX6 = /^#[0-9a-f]{6}$/i;
+  function loadPainter() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PALETTE_KEY) || 'null');
+      if (!raw || typeof raw !== 'object') return;
+      if (typeof raw.brush === 'string' && HEX6.test(raw.brush)) els.brush.value = raw.brush;
+      if (Array.isArray(raw.colors)) {
+        for (let k = 0; k < P.TOTAL_SLOTS && k < raw.colors.length; k++) {
+          if (typeof raw.colors[k] === 'string' && HEX6.test(raw.colors[k])) state.slotColors[k] = raw.colors[k];
+        }
+      }
+    } catch (e) { /* storage unavailable — start fresh */ }
+  }
+  function savePainter() {
+    try { localStorage.setItem(PALETTE_KEY, JSON.stringify({ brush: els.brush.value, colors: state.slotColors })); } catch (e) { /* ignore */ }
+  }
+
   const keyEls = [];      // [{ el, row, col, slot, label }]
   const extraEls = [];    // [{ el, slot }]
   const layoutSlots = P.LAYOUT.map((e) => e[1]);
@@ -63,12 +82,13 @@
     els.simBtn.hidden = kind !== 'real';
   }
 
-  function enableSim(reason) {
+  async function enableSim(reason) {
     state.connected = false;
     state.simulated = true;
     setChip('sim');
+    await refreshFromDevice();
+    // logged after the read so the reason stays visible in the status bar
     log((reason ? reason + ' · ' : '') + 'simulated K552 — nothing leaves this app');
-    return refreshFromDevice();
   }
 
   async function connectReal() {
@@ -253,6 +273,7 @@
       await pushEffect({ mode: 0x14, brightness: state.brightness, speed: state.speed, direction: state.direction }, 'custom mode');
     }
     state.slotColors[slot] = color;
+    savePainter();
     setPaintStatus('painted slot ' + slot + ' — press Send to keyboard to stream');
     updatePreviewLoop();
   }
@@ -263,12 +284,14 @@
     const c = els.brush.value;
     for (let k = 0; k < P.TOTAL_SLOTS; k++) state.slotColors[k] = c;
     if (state.mode !== 0x14) await pushEffect({ mode: 0x14, brightness: state.brightness, speed: state.speed, direction: state.direction }, 'custom mode');
+    savePainter();
     setPaintStatus('filled all 126 slots — press Send to keyboard to stream');
     updatePreviewLoop();
   }
 
   function clearAll() {
     for (let k = 0; k < P.TOTAL_SLOTS; k++) state.slotColors[k] = '#000000';
+    savePainter();
     setPaintStatus('cleared all slots');
     updatePreviewLoop();
   }
@@ -516,6 +539,7 @@
       updatePreviewLoop();
     });
 
+    els.brush.addEventListener('change', savePainter);
     els.fillAll.addEventListener('click', fillAll);
     els.clearAll.addEventListener('click', clearAll);
     els.sendBtn.addEventListener('click', sendColors);
@@ -526,6 +550,7 @@
     buildModeButtons();
     buildPresets();
     buildKeyboard();
+    loadPainter();
     wireEvents();
     if (reducedMotion) {
       state.paused = true;
