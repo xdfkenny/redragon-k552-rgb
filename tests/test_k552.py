@@ -1,7 +1,12 @@
 """Unit tests for Redragon K552 protocol packet builders and parsers."""
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 import k552
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 class TestK552Protocol(unittest.TestCase):
@@ -56,6 +61,73 @@ class TestK552Protocol(unittest.TestCase):
         self.assertEqual(table[0], (0x04, 0x01))
         with self.assertRaises(ValueError):
             k552.parse_keymap_report(b"\x09\x00")
+
+
+class TestPresetsAndSimulator(unittest.TestCase):
+    def test_presets_reference_valid_modes_and_bounds(self) -> None:
+        self.assertGreaterEqual(len(k552.PRESETS), 6)
+        modes = set(k552.MODES.values())
+        for name, p in k552.PRESETS.items():
+            self.assertIn(p["mode"], modes, name)
+            self.assertIn(p["brightness"], range(5), name)
+            self.assertIn(p["speed"], range(6), name)
+            self.assertIn(p["direction"], range(4), name)
+            self.assertTrue(p["label"])
+
+    def test_preset_effect_returns_effect_kwargs(self) -> None:
+        self.assertEqual(k552.preset_effect("cycle"),
+                         {"mode": 0x04, "brightness": 4, "speed": 1, "direction": 0})
+        with self.assertRaises(ValueError):
+            k552.preset_effect("nope")
+
+    def test_sim_device_round_trip(self) -> None:
+        sim = k552.SimK552()
+        raw = sim.read_config()
+        self.assertEqual(len(raw), k552.CFG_LEN)
+        self.assertEqual(raw[1], 0x02)  # factory default is dark
+        self.assertEqual((raw[2], raw[3], raw[4]), (2, 3, 3))
+
+        sim.set_effect(**k552.preset_effect("vivid"))
+        self.assertEqual(sim.read_config()[1:5], bytes([0x03, 3, 2, 0]))
+
+        keymap = sim.keymap_table()
+        self.assertEqual(len(keymap), k552.TOTAL_SLOTS)
+        self.assertEqual(keymap[9][0], 0x04)   # slot 9 = A
+        self.assertEqual(keymap[6][0], 0x29)   # slot 6 = Esc
+
+        self.assertTrue(sim.set_custom_colors([(255, 0, 0)] * k552.TOTAL_SLOTS))
+        cfg = sim.read_config()
+        self.assertEqual(cfg[1], k552.MODES["custom"])
+        self.assertEqual(cfg[2], 0xFF)  # quirk: streaming flips the stored brightness
+        self.assertEqual(sim.palette[0], (255, 0, 0))
+        self.assertEqual(sim.palette[-1], (255, 0, 0))
+
+    def test_sim_keymap_layout_is_sparse_and_well_formed(self) -> None:
+        raw = k552.build_sim_keymap()
+        self.assertEqual(len(raw), k552.KEYMAP_LEN)
+        self.assertEqual(raw[0], k552.KEYMAP_REPORT)
+        table = k552.parse_keymap_report(raw)
+        mapped = [row for row in table if row[0]]
+        self.assertEqual(len(mapped), len(k552.DEFAULT_SLOT_USAGE))
+        self.assertGreaterEqual(len(mapped), 80)
+
+    def test_cli_sim_runs_without_hardware(self) -> None:
+        r = subprocess.run(
+            [sys.executable, str(ROOT / "k552.py"), "--sim", "preset", "cycle"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("[sim]", r.stdout)
+        self.assertIn("preset cycle", r.stdout)
+        self.assertIn("mode 0x04", r.stdout)
+
+        listing = subprocess.run(
+            [sys.executable, str(ROOT / "k552.py"), "presets"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        self.assertIn("cryo", listing.stdout)
+        self.assertIn("stealth", listing.stdout)
 
 
 if __name__ == "__main__":

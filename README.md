@@ -18,6 +18,8 @@
 - **Documented HID protocol** — complete specification of interface 1 (`usage page 0xFF00`) collections: `COL05` (505-byte key→LED slot map), `COL06` (42-byte live lighting config), and `COL07` (127-byte per-key RGB stream, 42 keys/chunk).
 - **Standalone Python CLI (`k552.py`)** — read/write lighting modes (`wave`, `wave2`, `wheel`, `spectrum`, `breathing`, `static`, `reactive`, `ripple`, `custom`), brightness (`0–4`), speed (`0–5`), direction (`0–3`), RGB color, keymap dumps, and an automated restore-safe demo.
 - **Zero-compiler Electron GUI (`app/`)** — uses `koffi` FFI straight into `hid.dll` and `kernel32.dll` (no node-gyp or C++ toolchain required), enumerates HID instances from the Windows registry, and renders an interactive keyboard from the live `COL05` slot map.
+- **Simulation mode + live preview** — open `app/index.html` (or run the Electron app on macOS/Linux) and the same UI runs against an in-memory simulated K552: 7 presets, animated preview approximating the optically verified effects, per-key painter, and full config reads/writes. No keyboard required; the HID layer stays untouched until **Connect keyboard** succeeds.
+- **Shared protocol module (`app/protocol.js`)** — config clamping, RGB chunking, keymap encoding/decoding and the simulated device are one UMD file used by the renderer and Node tests.
 - **Cross-platform protocol helpers** — packet builders, clamping, RGB chunk packing, and keymap decoding in `k552.py` are pure Python with lazy Windows HID loading so tests run on Linux CI as well as Windows.
 - **Reproducible RE scripts** — full numbered probe, descriptor dump, disassembly, and validation pipeline under `scripts/` and `wsl/`.
 
@@ -48,7 +50,8 @@ graph LR
 ```text
 k552.py                 Python CLI + pure protocol builders/parsers (Windows HID backend)
 app/
-  main.js               Electron main process and IPC bridge (closes HID handles on quit)
+  main.js               Electron main process and IPC bridge (closes HID handles on quit; degrades cleanly without hid.dll)
+  protocol.js           shared UMD protocol + layout + presets + simulated device (renderer + Node tests)
   hid.js                koffi FFI wrapper for hid.dll + registry-based HID enumeration
   preload.js            contextBridge API surface
   renderer.js           interactive keyboard UI built from live COL05 slot map
@@ -58,7 +61,8 @@ scripts/                numbered RE scripts (01_enumerate.py .. 22_camera_watchd
 wsl/                    Linux / WSL hidraw EVision V2 probe scripts
 docs/                   captured descriptors, probe logs, write sites, visual validation notes
 tests/
-  test_k552.py          unit tests for config clamping, RGB chunking, and keymap parsing
+  test_k552.py          unit tests for config clamping, RGB chunking, keymap parsing, presets, simulator
+  protocol.test.js      Node tests for app/protocol.js (shared by renderer + simulator)
 PROTOCOL.md             full reverse-engineered protocol specification
 VALIDATION.md           hardware and optical validation summary
 ```
@@ -87,6 +91,12 @@ python k552.py color ff00aa         # hex RGB color
 python k552.py brightness 4         # 0..4
 python k552.py rainbow              # spectrum cycle
 python k552.py keymap               # dump live key->LED slot table
+python k552.py presets              # list built-in presets (cryo, cycle, breathe, vivid, reactive, bright, stealth)
+python k552.py preset cycle         # apply a named preset
+
+# No keyboard / not on Windows — run any command against an in-memory device:
+python k552.py --sim info
+python k552.py --sim preset cryo
 ```
 
 ### Desktop app
@@ -97,7 +107,7 @@ npm install
 npm start
 ```
 
-Click **Connect keyboard** to open the live HID collections directly without a device chooser dialog.
+Click **Connect keyboard** to open the live HID collections directly without a device chooser dialog. If no K552 is found (or on macOS/Linux, where `hid.dll` is unavailable) the app automatically falls back to its **simulation mode**: chip shows `Simulation`, a watermark marks the keyboard as simulated, and every control still works against the in-memory device — including the observed firmware quirks. You can also just open `app/index.html` in a browser for the same preview without Electron.
 
 ---
 
@@ -105,9 +115,10 @@ Click **Connect keyboard** to open the live HID collections directly without a d
 
 | Area | Command |
 |---|---|
-| Protocol unit tests | `python -m unittest discover -s tests -v` |
+| Python protocol + CLI tests | `python -m unittest discover -s tests -v` |
 | Python syntax check | `python -m py_compile k552.py` |
-| Electron JS syntax check | `node --check app/main.js && node --check app/hid.js && node --check app/preload.js && node --check app/renderer.js` |
+| JS protocol + simulator tests | `node --test tests/protocol.test.js` |
+| Electron JS syntax check | `node --check app/main.js && node --check app/hid.js && node --check app/preload.js && node --check app/protocol.js && node --check app/renderer.js` |
 
 ---
 

@@ -19,4 +19,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --check app/main.js && node --check app/hid.js && node --check app/preload.js && node --check app/renderer.js
+      - run: node --check app/main.js && node --check app/hid.js && node --check app/preload.js && node --check app/protocol.js && node --check app/renderer.js
+      - run: node --test tests/protocol.test.js
