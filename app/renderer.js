@@ -22,7 +22,7 @@
     briVal: $('briVal'), spdVal: $('spdVal'),
     brush: $('brush'), fillAll: $('fillAll'), clearAll: $('clearAll'), sendBtn: $('sendBtn'),
     paintStatus: $('paintStatus'), extraSlots: $('extraSlots'), extraCount: $('extraCount'),
-    log: $('log')
+    log: $('log'), stageSub: $('stageSub')
   };
 
   const state = {
@@ -167,6 +167,15 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-checked', on ? 'true' : 'false');
     });
+    if (els.stageSub) {
+      if (state.mode === 0x14) {
+        els.stageSub.textContent = 'Custom palette preview · this firmware stores streamed per-key colours but renders them dark (PROTOCOL.md §3)';
+      } else if (state.mode === 0x02) {
+        els.stageSub.textContent = 'Dark / off-type is the factory default on this firmware · preview approximates the optical table';
+      } else {
+        els.stageSub.textContent = 'Approximation of the optically verified effects · what the keyboard does, updated live';
+      }
+    }
     presetBtns.forEach((b, id) => {
       const p = P.PRESETS.find((x) => x.id === id);
       const on = p && p.mode === state.mode && p.brightness === state.brightness &&
@@ -364,7 +373,8 @@
       b.className = 'preset';
       b.dataset.preset = p.id;
       b.innerHTML = '<span class="swatch" style="background:' + presetSwatch(p) + '"></span>' + esc(p.name);
-      b.title = p.name + ' — mode 0x' + hex2(p.mode) + ', brightness ' + p.brightness + ', speed ' + p.speed + ', direction ' + p.direction;
+      b.title = p.name + ' — mode 0x' + hex2(p.mode) + ', brightness ' + p.brightness + ', speed ' + p.speed +
+        ', direction ' + p.direction + ' · CLI: python k552.py ' + (state.simulated || !realApi ? '--sim ' : '') + 'preset ' + p.id;
       b.addEventListener('click', () => pushEffect({
         mode: p.mode, brightness: p.brightness, speed: p.speed, direction: p.direction
       }, 'preset ' + p.name));
