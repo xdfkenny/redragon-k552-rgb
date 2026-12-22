@@ -33,7 +33,7 @@
       </div>
     </div>
     <div class="topbar-right">
-      <span id="deviceChip" class="chip chip-sim" title="Connection state">
+      <span id="deviceChip" class="chip chip-sim" role="status" aria-live="polite" title="Connection state">
         <span class="dot" aria-hidden="true"></span>
         <span id="deviceLabel">Simulation</span>
       </span>
@@ -47,7 +47,7 @@
       <div class="stage-head">
         <div>
           <h2 id="stageHeading">Live preview</h2>
-          <p class="stage-sub">Approximation of the optically verified effects · what the keyboard does, updated live</p>
+          <p class="stage-sub" id="stageSub">Approximation of the optically verified effects · what the keyboard does, updated live</p>
         </div>
         <div class="stage-pills" aria-live="polite">
           <span class="pill" id="modePill">Mode 0x02</span>
@@ -118,7 +118,7 @@
           <button id="fillAll" class="btn btn-sm" type="button">Fill all</button>
           <button id="clearAll" class="btn btn-sm" type="button">Clear</button>
           <button id="sendBtn" class="btn btn-sm btn-primary" type="button">Send to keyboard</button>
-          <span id="paintStatus" class="status-line"></span>
+          <span id="paintStatus" class="status-line" aria-live="polite"></span>
         </div>
         <details class="extra-details">
           <summary>Unmapped slots <span id="extraCount"></span></summary>
@@ -130,7 +130,7 @@
 
   <footer class="statusbar">
     <span class="status-dot" aria-hidden="true"></span>
-    <span id="log">Ready</span>
+    <span id="log" role="status" aria-live="polite">Ready</span>
   </footer>
 
   <script src="protocol.js"></script>
