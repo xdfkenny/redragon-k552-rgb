@@ -4,7 +4,8 @@
   "description": "Redragon K552W-KR RGB controller (reverse engineered)",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --test ../tests/protocol.test.js"
   },
   "devDependencies": {
     "electron": "^33.2.0"

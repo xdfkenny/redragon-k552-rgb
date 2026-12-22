@@ -2,58 +2,138 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>K552 Control</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>K552 Control — Redragon K552W-KR RGB</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2338bdf8'/%3E%3Cstop offset='.55' stop-color='%237c5cff'/%3E%3Cstop offset='1' stop-color='%23f472b6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Crect x='6' y='11' width='5' height='5' rx='1.4' fill='%23fff'/%3E%3Crect x='13.5' y='11' width='5' height='5' rx='1.4' fill='%23fff'/%3E%3Crect x='21' y='11' width='5' height='5' rx='1.4' fill='%23fff'/%3E%3Crect x='6' y='18' width='12' height='4.6' rx='1.4' fill='%23fff' opacity='.8'/%3E%3Crect x='20' y='18' width='6' height='4.6' rx='1.4' fill='%23fff'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header>
-    <h1>K552 Control <span class="sub">reverse engineered · 258A:002A</span></h1>
-    <button id="connectBtn">Connect keyboard</button>
-    <span id="status" class="status">disconnected</span>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="30" height="30" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#38bdf8" />
+              <stop offset=".55" stop-color="#7c5cff" />
+              <stop offset="1" stop-color="#f472b6" />
+            </linearGradient>
+          </defs>
+          <rect width="32" height="32" rx="9" fill="url(#brandGrad)" />
+          <rect x="6" y="11" width="5" height="5" rx="1.4" fill="#fff" opacity=".92" />
+          <rect x="13.5" y="11" width="5" height="5" rx="1.4" fill="#fff" opacity=".92" />
+          <rect x="21" y="11" width="5" height="5" rx="1.4" fill="#fff" opacity=".92" />
+          <rect x="6" y="18" width="12" height="4.6" rx="1.4" fill="#fff" opacity=".78" />
+          <rect x="20" y="18" width="6" height="4.6" rx="1.4" fill="#fff" opacity=".92" />
+        </svg>
+      </span>
+      <div class="brand-copy">
+        <h1>K552 Control</h1>
+        <span class="brand-sub">Redragon K552W-KR · 258A:002A · reverse-engineered HID</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="deviceChip" class="chip chip-sim" title="Connection state">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="deviceLabel">Simulation</span>
+      </span>
+      <button id="connectBtn" class="btn btn-ghost" type="button">Connect keyboard</button>
+      <button id="simBtn" class="btn btn-ghost" type="button" hidden>Use simulation</button>
+    </div>
   </header>
 
-  <main>
-    <section id="effectsPanel" class="panel">
-      <h2>Lighting effects</h2>
-      <div class="modeGrid" id="modeGrid"></div>
-      <div class="sliders">
-        <label>Brightness <span id="briVal">2</span>
-          <input type="range" id="brightness" min="0" max="4" value="2" />
-        </label>
-        <label>Speed <span id="spdVal">3</span> <small>(0 = fastest)</small>
-          <input type="range" id="speed" min="0" max="5" value="3" />
-        </label>
-        <label>Direction
-          <select id="direction">
-            <option>0</option><option>1</option><option>2</option><option selected>3</option>
-          </select>
-        </label>
+  <main class="shell">
+    <section class="panel stage" aria-labelledby="stageHeading">
+      <div class="stage-head">
+        <div>
+          <h2 id="stageHeading">Live preview</h2>
+          <p class="stage-sub">Approximation of the optically verified effects · what the keyboard does, updated live</p>
+        </div>
+        <div class="stage-pills" aria-live="polite">
+          <span class="pill" id="modePill">Mode 0x02</span>
+          <span class="pill" id="briPill">Brightness 2</span>
+          <span class="pill" id="spdPill">Speed 3</span>
+          <span class="pill" id="dirPill">Direction 3</span>
+        </div>
       </div>
-      <div class="quickRow">
-        <button class="quick" data-act="off">Off (brightness 0)</button>
-        <button class="quick" data-act="factory">Factory default</button>
-        <button class="quick" data-act="refresh">Read current</button>
+
+      <div class="kbd-wrap">
+        <div class="kbd-glow" aria-hidden="true"></div>
+        <span class="sim-badge" id="simBadge">simulated device</span>
+        <div id="keyboard" class="keyboard" role="img" aria-label="K552 TKL keyboard preview"></div>
       </div>
-      <p class="note">Mode appearances verified optically: 1 pastel wave · 2 dark/off · 3 rainbow fixed · 4 rainbow cycle · 5 soft breathe · 6 rainbow static · 7 reactive-ish · 8 rainbow bright</p>
+
+      <div class="stage-foot">
+        <div class="presets" id="presetRow" role="group" aria-label="Presets"></div>
+        <button id="motionBtn" class="btn btn-ghost btn-sm" type="button" aria-pressed="true">Pause preview</button>
+      </div>
     </section>
 
-    <section id="painterPanel" class="panel">
-      <h2>Per-key painter
-        <span class="warn">⚠ this firmware stores streamed palettes but does not render them (see PROTOCOL.md §3) — kept for future revisions / Linux hidraw</span>
-      </h2>
-      <div class="tools">
-        <input type="color" id="brush" value="#ff0044" title="Brush color" />
-        <button id="fillAll">Fill all</button>
-        <button id="clearAll">Clear</button>
-        <button id="sendBtn" class="accent">Send to keyboard</button>
-        <span id="paintStatus"></span>
-      </div>
-      <div id="keyboard"></div>
-      <div id="extraSlots"></div>
-    </section>
+    <div class="cols">
+      <section class="panel" id="effectsPanel" aria-labelledby="effectsHeading">
+        <div class="panel-head">
+          <h2 id="effectsHeading">Lighting effects</h2>
+          <span class="hint">click to apply</span>
+        </div>
+        <div class="mode-grid" id="modeGrid" role="radiogroup" aria-label="Lighting effect"></div>
+
+        <div class="sliders">
+          <label class="slider">
+            <span class="slider-top"><span>Brightness <em id="briVal">2</em></span><small>0 – 4</small></span>
+            <input type="range" id="brightness" min="0" max="4" step="1" value="2" />
+          </label>
+          <label class="slider">
+            <span class="slider-top"><span>Speed <em id="spdVal">3</em></span><small>0 fastest – 5 slowest</small></span>
+            <input type="range" id="speed" min="0" max="5" step="1" value="3" />
+          </label>
+          <label class="slider slider-select">
+            <span class="slider-top"><span>Direction</span><small>0 – 3</small></span>
+            <select id="direction">
+              <option value="0">0 · forward</option>
+              <option value="1">1 · reverse</option>
+              <option value="2">2 · forward (alt)</option>
+              <option value="3" selected>3 · reverse (alt)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="quick-row">
+          <button class="btn btn-sm" data-act="off" type="button">Stealth off</button>
+          <button class="btn btn-sm" data-act="factory" type="button">Factory default</button>
+          <button class="btn btn-sm" data-act="refresh" type="button">Read current</button>
+        </div>
+        <p class="note">Effects, brightness, speed and direction are written to COL06 / report 10 (bytes 1–4). This firmware revision zeroes colour bytes on config writes, so presets use the verified modes only. Names follow the optical table in <code>PROTOCOL.md</code>.</p>
+      </section>
+
+      <section class="panel" id="painterPanel" aria-labelledby="painterHeading">
+        <div class="panel-head">
+          <h2 id="painterHeading">Per-key painter</h2>
+          <span class="badge-warn" title="PROTOCOL.md §3">experimental</span>
+        </div>
+        <p class="panel-sub">Pick <b>Custom (0x14)</b> — or just click any key — to paint slots with the brush. Sends three 42-key chunks on COL07 / report 11. On this firmware the palette is stored but not rendered; kept for future revisions and Linux hidraw.</p>
+        <div class="tools">
+          <label class="brush-wrap" title="Brush colour">
+            <input type="color" id="brush" value="#38bdf8" aria-label="Brush colour" />
+          </label>
+          <button id="fillAll" class="btn btn-sm" type="button">Fill all</button>
+          <button id="clearAll" class="btn btn-sm" type="button">Clear</button>
+          <button id="sendBtn" class="btn btn-sm btn-primary" type="button">Send to keyboard</button>
+          <span id="paintStatus" class="status-line"></span>
+        </div>
+        <details class="extra-details">
+          <summary>Unmapped slots <span id="extraCount"></span></summary>
+          <div id="extraSlots" class="extra-slots"></div>
+        </details>
+      </section>
+    </div>
   </main>
 
-  <footer><span id="log"></span></footer>
+  <footer class="statusbar">
+    <span class="status-dot" aria-hidden="true"></span>
+    <span id="log">Ready</span>
+  </footer>
+
+  <script src="protocol.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -21,6 +21,12 @@ CLI:
   python k552.py custom solid ff00ff  per-key custom: single color
   python k552.py off                  static mode, brightness 0, black
   python k552.py keymap               dump the key->slot map
+  python k552.py presets              list built-in presets
+  python k552.py preset cycle         apply a named preset (cryo, cycle, breathe, ...)
+
+Offline / no keyboard at hand:
+  python k552.py --sim info           run any command against an in-memory simulated device
+  python k552.py --sim preset cryo    works on macOS/Linux/CI without HID or the keyboard
 """
 import ctypes
 import sys
@@ -64,6 +70,37 @@ MODES = {
     "breathing": 0x05, "static": 0x06, "reactive": 0x07, "ripple": 0x08,
     "custom": 0x14,
 }
+
+# One-tap presets shared with the Electron app (app/protocol.js PRESETS).
+# Only optically verified modes from PROTOCOL.md + in-range parameters.
+PRESETS = {
+    "cryo":     {"label": "Cryo wave",      "mode": 0x01, "brightness": 3, "speed": 2, "direction": 0},
+    "cycle":    {"label": "Rainbow cycle",  "mode": 0x04, "brightness": 4, "speed": 1, "direction": 0},
+    "breathe":  {"label": "Soft breathe",   "mode": 0x05, "brightness": 2, "speed": 2, "direction": 0},
+    "vivid":    {"label": "Vivid fixed",    "mode": 0x03, "brightness": 3, "speed": 2, "direction": 0},
+    "reactive": {"label": "Reactive",       "mode": 0x07, "brightness": 4, "speed": 2, "direction": 0},
+    "bright":   {"label": "Rainbow bright", "mode": 0x08, "brightness": 4, "speed": 2, "direction": 0},
+    "stealth":  {"label": "Stealth / off",  "mode": 0x02, "brightness": 0, "speed": 3, "direction": 3},
+}
+
+
+def mode_name(code):
+    """Human name for a mode byte (first matching entry in MODES)."""
+    return next((k for k, v in MODES.items() if v == code), f"0x{code:02X}")
+
+
+def preset_effect(name):
+    """Return set_effect() keyword arguments for a named preset."""
+    if name not in PRESETS:
+        raise ValueError(f"unknown preset {name!r} (choose from {', '.join(PRESETS)})")
+    p = PRESETS[name]
+    return {
+        "mode": p["mode"],
+        "brightness": p["brightness"],
+        "speed": p["speed"],
+        "direction": p["direction"],
+    }
+
 
 KBD_NAMES = {
     0x01: "LCtrl*", 0x02: "LShift*",
@@ -140,6 +177,30 @@ def parse_keymap_report(raw):
         rec = raw[1 + 4 * k:1 + 4 * k + 4]
         table.append((rec[2], rec[1]))
     return table
+
+
+# Default slot -> HID usage map from the recovered TKL layout (used by the simulator).
+DEFAULT_SLOT_USAGE = {
+    1: 0x35, 2: 0x2b, 3: 0x39, 6: 0x29, 7: 0x1e, 8: 0x14, 9: 0x04, 10: 0x1d, 12: 0x3a,
+    13: 0x1f, 14: 0x1a, 15: 0x16, 16: 0x1b, 18: 0x3b, 19: 0x20, 20: 0x08, 21: 0x07, 22: 0x06,
+    24: 0x3c, 25: 0x21, 26: 0x15, 27: 0x09, 28: 0x19, 30: 0x3d, 31: 0x22, 32: 0x17, 33: 0x0a,
+    34: 0x05, 35: 0x2c, 36: 0x3e, 37: 0x23, 38: 0x1c, 39: 0x0b, 40: 0x11, 42: 0x3f, 43: 0x24,
+    44: 0x18, 45: 0x0d, 46: 0x10, 48: 0x40, 49: 0x25, 50: 0x0c, 51: 0x0e, 52: 0x36, 54: 0x41,
+    55: 0x26, 56: 0x12, 57: 0x0f, 58: 0x37, 59: 0xb0, 60: 0x42, 61: 0x27, 62: 0x13, 63: 0x33,
+    64: 0x38, 65: 0x65, 66: 0x43, 67: 0x2d, 68: 0x2f, 69: 0x34, 70: 0x87, 72: 0x44, 73: 0x2e,
+    74: 0x30, 78: 0x45, 79: 0x2a, 80: 0x31, 81: 0x28, 84: 0x46, 85: 0x49, 86: 0x4c, 89: 0x50,
+    90: 0x47, 91: 0x4a, 92: 0x4d, 94: 0x52, 95: 0x51, 96: 0x48, 97: 0x4b, 98: 0x4e, 101: 0x4f,
+}
+
+
+def build_sim_keymap():
+    """Synthesize a 505-byte COL05 report from DEFAULT_SLOT_USAGE (for SimK552)."""
+    raw = bytearray(KEYMAP_LEN)
+    raw[0] = KEYMAP_REPORT
+    for slot, usage in DEFAULT_SLOT_USAGE.items():
+        raw[1 + 4 * slot + 1] = 0x01  # aux
+        raw[1 + 4 * slot + 2] = usage & 0xFF
+    return bytes(raw)
 
 
 class K552:
@@ -231,6 +292,76 @@ class K552:
         return parse_keymap_report(self.read_keymap())
 
 
+class SimK552:
+    """In-memory stand-in for a K552 — same surface as K552, no HID / OS needed.
+
+    Mirrors the firmware quirks documented in PROTOCOL.md: entering custom mode
+    (0x14) works, streaming colours flips the stored brightness byte to 0xFF, and
+    the streamed palette is stored but never rendered.
+    """
+
+    def __init__(self, config=None):
+        self._cfg = bytearray(config if config is not None else self.default_config())
+        self._keymap = build_sim_keymap()
+        self.palette = [(0, 0, 0)] * TOTAL_SLOTS
+        self._chunk_cursor = 0
+
+    @staticmethod
+    def default_config():
+        cfg = bytearray(CFG_LEN)
+        cfg[0] = CFG_REPORT
+        cfg[1] = 0x02  # dark / factory default (optically verified)
+        cfg[2], cfg[3], cfg[4] = 2, 3, 3
+        return bytes(cfg)
+
+    def close(self):
+        pass
+
+    def read_config(self):
+        return bytes(self._cfg)
+
+    def write_config(self, cfg):
+        data = bytes(cfg)[:CFG_LEN]
+        if len(data) < CFG_LEN:
+            data = data + bytes(CFG_LEN - len(data))
+        self._cfg[:] = data
+        return True
+
+    def get_mode(self):
+        return self.read_config()[1]
+
+    def set_effect(self, mode=None, brightness=None, speed=None, direction=None,
+                   color=None, random_color=None):
+        cfg = apply_effect_to_config(
+            self.read_config(), mode=mode, brightness=brightness, speed=speed,
+            direction=direction, color=color, random_color=random_color,
+        )
+        return self.write_config(cfg)
+
+    def set_custom_colors(self, slots):
+        self.set_effect(MODES["custom"])
+        ok = True
+        for i, data in enumerate(build_rgb_chunks(slots)):
+            base = i * KEYS_PER_WRITE
+            for j in range(KEYS_PER_WRITE):
+                r, g, b = data[j * 3], data[j * 3 + 1], data[j * 3 + 2]
+                self.palette[base + j] = (r, g, b)
+            self._chunk_cursor += 1
+            ok &= True
+        if self._cfg[1] == MODES["custom"]:
+            self._cfg[2] = 0xFF  # observed firmware quirk after streaming
+        return ok
+
+    def custom_solid(self, rgb):
+        return self.set_custom_colors([tuple(rgb)] * TOTAL_SLOTS)
+
+    def read_keymap(self):
+        return bytes(self._keymap)
+
+    def keymap_table(self):
+        return parse_keymap_report(self.read_keymap())
+
+
 def hex_rgb(s):
     s = s.strip().lstrip("#")
     if len(s) != 6:
@@ -239,17 +370,25 @@ def hex_rgb(s):
 
 
 def main():
-    args = sys.argv[1:]
-    if not args:
+    raw_args = sys.argv[1:]
+    simulated = "--sim" in raw_args
+    args = [a for a in raw_args if a != "--sim"]
+    if not args or args[0] in ("-h", "--help", "help"):
         print(__doc__)
         return
-    kb = K552()
+    if args[0] in ("presets", "list-presets"):
+        for name, p in PRESETS.items():
+            print(f"{name:9s} {p['label']:15s} mode 0x{p['mode']:02X} bri {p['brightness']} speed {p['speed']} dir {p['direction']}")
+        return
+    if simulated:
+        print("[sim] in-memory K552 — nothing is written to hardware")
+    kb = SimK552() if simulated else K552()
     try:
         cmd = args[0]
         if cmd == "info":
             cfg = kb.read_config()
             mode = cfg[1]
-            name = next((k for k, v in MODES.items() if v == mode), f"0x{mode:02X}")
+            name = mode_name(mode)
             print(f"config   : {cfg.hex(' ')}")
             print(f"mode     : {mode:#04x} ({name})")
             print(f"brightness: {cfg[2]} (0-4)")
@@ -285,6 +424,18 @@ def main():
         elif cmd == "normal":
             kb.set_effect(MODES["wave2"])
             print("ok - back to onboard wave effect")
+        elif cmd == "preset":
+            if len(args) < 2:
+                print("usage: k552.py [--sim] preset <" + "|".join(PRESETS) + ">")
+            else:
+                name = args[1]
+                try:
+                    kb.set_effect(**preset_effect(name))
+                except ValueError as exc:
+                    print(f"error: {exc}")
+                else:
+                    p = PRESETS[name]
+                    print(f"ok - preset {name} ({p['label']}): mode 0x{p['mode']:02X} bri {p['brightness']} speed {p['speed']} dir {p['direction']}")
         elif cmd == "keymap":
             for k, (usage, aux) in enumerate(kb.keymap_table()):
                 name = KBD_NAMES.get(usage, f"?{usage:02X}") if usage else "-"

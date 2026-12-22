@@ -1,237 +1,555 @@
-/* K552 Control — renderer (IPC → koffi HID layer in main process) */
-const SLOTS = 126;
-const PER = 42; // keys per stream chunk
+/* K552 Control renderer.
+ * Talks to the real HID bridge when Electron exposes window.api (preload), or to
+ * the built-in simulated device (no keyboard needed) for previews / macOS / CI.
+ * Protocol math lives in protocol.js (shared with Node tests). */
+(function () {
+  'use strict';
 
-const MODES = [
-  { v: 1, name: "Pastel wave", sub: "soft moving gradient" },
-  { v: 2, name: "Dark / off-type", sub: "factory default" },
-  { v: 3, name: "Rainbow fixed", sub: "static per-key distribution" },
-  { v: 4, name: "Rainbow cycle", sub: "spectrum sweep" },
-  { v: 5, name: "Soft breathe", sub: "palette fade" },
-  { v: 6, name: "Rainbow static 2", sub: "fixed palette" },
-  { v: 7, name: "Reactive-ish", sub: "dark + decay trails" },
-  { v: 8, name: "Rainbow bright", sub: "saturated palette" },
-  { v: 0x14, name: "Custom (stored)", sub: "saved palette (empty unless saved by vendor tool)" },
-];
+  const P = window.K552Protocol;
+  const $ = (id) => document.getElementById(id);
+  const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-/* Static visual layout: [usage|null, slotDefault, label, row, qcol, width] */
-const LAYOUT = [
-  [0x29, 6, "Esc", 0, 0, 4], [0x3a, 12, "F1", 0, 8, 4], [0x3b, 18, "F2", 0, 12, 4],
-  [0x3c, 24, "F3", 0, 16, 4], [0x3d, 30, "F4", 0, 20, 4], [0x3e, 36, "F5", 0, 24, 4],
-  [0x3f, 42, "F6", 0, 28, 4], [0x40, 48, "F7", 0, 32, 4], [0x41, 54, "F8", 0, 36, 4],
-  [0x42, 60, "F9", 0, 40, 4], [0x43, 66, "F10", 0, 44, 4], [0x44, 72, "F11", 0, 48, 4],
-  [0x45, 78, "F12", 0, 52, 4], [0x46, 84, "PSc", 0, 58, 4], [0x47, 90, "SLk", 0, 62, 4],
-  [0x48, 96, "Pau", 0, 66, 4],
+  const realApi = window.api || null;
+  const sim = P.createSimDevice();
 
-  [0x35, 1, "`", 1, 0, 4], [0x1e, 7, "1", 1, 4, 4], [0x1f, 13, "2", 1, 8, 4],
-  [0x20, 19, "3", 1, 12, 4], [0x21, 25, "4", 1, 16, 4], [0x22, 31, "5", 1, 20, 4],
-  [0x23, 37, "6", 1, 24, 4], [0x24, 43, "7", 1, 28, 4], [0x25, 49, "8", 1, 32, 4],
-  [0x26, 55, "9", 1, 36, 4], [0x27, 61, "0", 1, 40, 4], [0x2d, 67, "-", 1, 44, 4],
-  [0x2e, 73, "=", 1, 48, 4], [0x2a, 79, "BS", 1, 52, 4], [0x87, 70, "Han/Ro", 1, 56, 4],
-  [0x49, 85, "Ins", 1, 60, 4], [0x4a, 91, "Home", 1, 64, 4], [0x4b, 97, "PgUp", 1, 68, 4],
+  const els = {
+    chip: $('deviceChip'), deviceLabel: $('deviceLabel'), connectBtn: $('connectBtn'), simBtn: $('simBtn'),
+    modePill: $('modePill'), briPill: $('briPill'), spdPill: $('spdPill'), dirPill: $('dirPill'),
+    keyboard: $('keyboard'), kbdGlow: document.querySelector('.kbd-glow'),
+    presetRow: $('presetRow'), motionBtn: $('motionBtn'),
+    modeGrid: $('modeGrid'),
+    brightness: $('brightness'), speed: $('speed'), direction: $('direction'),
+    briVal: $('briVal'), spdVal: $('spdVal'),
+    brush: $('brush'), fillAll: $('fillAll'), clearAll: $('clearAll'), sendBtn: $('sendBtn'),
+    paintStatus: $('paintStatus'), extraSlots: $('extraSlots'), extraCount: $('extraCount'),
+    log: $('log')
+  };
 
-  [0x2b, 2, "Tab", 2, 0, 6], [0x14, 8, "Q", 2, 6, 4], [0x1a, 14, "W", 2, 10, 4],
-  [0x08, 20, "E", 2, 14, 4], [0x15, 26, "R", 2, 18, 4], [0x17, 32, "T", 2, 22, 4],
-  [0x1c, 38, "Y", 2, 26, 4], [0x18, 44, "U", 2, 30, 4], [0x0c, 50, "I", 2, 34, 4],
-  [0x12, 56, "O", 2, 38, 4], [0x13, 62, "P", 2, 42, 4], [0x2f, 68, "[", 2, 46, 4],
-  [0x30, 74, "]", 2, 50, 4], [0x31, 80, "\\", 2, 54, 4], [0x4c, 86, "Del", 2, 62, 4],
-  [0x4d, 92, "End", 2, 66, 4], [0x4e, 98, "PgDn", 2, 70, 4],
+  const state = {
+    connected: false,
+    simulated: false,
+    cfg: P.defaultConfig(),
+    keymap: P.buildKeymapReport(P.defaultSlotUsage()),
+    slotColors: new Array(P.TOTAL_SLOTS).fill('#000000'),
+    paused: false,
+    mode: 0x02,
+    brightness: 2,
+    speed: 3,
+    direction: 3
+  };
 
-  [0x39, 3, "Caps", 3, 0, 7], [0x04, 9, "A", 3, 7, 4], [0x16, 15, "S", 3, 11, 4],
-  [0x07, 21, "D", 3, 15, 4], [0x09, 27, "F", 3, 19, 4], [0x0a, 33, "G", 3, 23, 4],
-  [0x0b, 39, "H", 3, 27, 4], [0x0d, 45, "J", 3, 31, 4], [0x0e, 51, "K", 3, 35, 4],
-  [0x0f, 57, "L", 3, 39, 4], [0x33, 63, ";", 3, 43, 4], [0x34, 69, "'", 3, 47, 4],
-  [0x28, 81, "Enter", 3, 51, 9],
+  const keyEls = [];      // [{ el, row, col, slot, label }]
+  const extraEls = [];    // [{ el, slot }]
+  const layoutSlots = P.LAYOUT.map((e) => e[1]);
+  const modeBtns = new Map();
+  const presetBtns = new Map();
 
-  [null, 4, "LShift", 4, 0, 9], [0x1d, 10, "Z", 4, 9, 4], [0x1b, 16, "X", 4, 13, 4],
-  [0x06, 22, "C", 4, 17, 4], [0x19, 28, "V", 4, 21, 4], [0x05, 34, "B", 4, 25, 4],
-  [0x11, 40, "N", 4, 29, 4], [0x10, 46, "M", 4, 33, 4], [0x36, 52, ",", 4, 37, 4],
-  [0x37, 58, ".", 4, 41, 4], [0x38, 64, "/", 4, 45, 4], [0xb0, 59, "Hanja", 4, 49, 4],
-  [null, 76, "RShift", 4, 53, 11], [0x52, 94, "Up", 4, 68, 4],
+  /* ---------------- tiny helpers ---------------- */
+  const hex2 = (n) => (Number(n) || 0).toString(16).padStart(2, '0');
+  const clamp = P.clamp;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  [null, 5, "LCtrl", 5, 0, 5], [null, 11, "LWin", 5, 5, 4], [null, 17, "LAlt", 5, 9, 4],
-  [0x2c, 35, "Space", 5, 13, 20], [null, 53, "RAlt", 5, 33, 4], [null, 76, "Fn?", 5, 37, 4],
-  [0x65, 65, "Menu", 5, 41, 4], [null, 77, "RCtrl", 5, 45, 5], [0x50, 89, "Left", 5, 62, 4],
-  [0x51, 95, "Down", 5, 66, 4], [0x4f, 101, "Right", 5, 70, 4],
-];
+  function dbg(msg) { try { window.k552dbg && window.k552dbg.write(String(msg)); } catch (e) { /* ignore */ } }
+  function log(msg) { if (els.log) els.log.textContent = msg; dbg(msg); }
+  function controls() { return { mode: state.mode, brightness: state.brightness, speed: state.speed, direction: state.direction }; }
+  function backend() { return (state.simulated || !realApi) ? sim : realApi; }
 
-const $ = (id) => document.getElementById(id);
-const dbg = (m) => window.k552dbg && window.k552dbg.write(m);
-const log = (m) => { $("log").textContent = m; dbg(m); };
-const status = (m, ok = false) => {
-  $("status").textContent = m;
-  $("status").className = "status" + (ok ? " ok" : "");
-  dbg("status: " + m);
-};
+  /* ---------------- connection / simulation ---------------- */
+  function setChip(kind) {
+    els.chip.className = 'chip ' + (kind === 'real' ? 'chip-real' : kind === 'sim' ? 'chip-sim' : 'chip-off');
+    els.deviceLabel.textContent = kind === 'real' ? 'Connected · 258A:002A' : kind === 'sim' ? 'Simulation' : 'Disconnected';
+    document.body.classList.toggle('sim-mode', kind === 'sim');
+    els.connectBtn.hidden = kind === 'real';
+    els.simBtn.hidden = kind !== 'real';
+  }
 
-let slotColors = Array.from({ length: SLOTS }, () => "#000000");
-let connected = false;
+  function enableSim(reason) {
+    state.connected = false;
+    state.simulated = true;
+    setChip('sim');
+    log((reason ? reason + ' · ' : '') + 'simulated K552 — nothing leaves this app');
+    return refreshFromDevice();
+  }
 
-/* ---------- HID ---------- */
-async function connect() {
-  try {
-    const r = await window.api.connect();
-    if (!r.ok) { status("connect failed: " + r.error); return; }
-    connected = r.cols.includes("col06");
-    status(`connected — collections: ${r.cols.join(", ")}`, connected);
-    if (!connected) return;
-    await readConfigToUi();
-    await loadKeymap();
-    buildKeyboard();
-  } catch (e) { status("connect error: " + e.message); }
-}
+  async function connectReal() {
+    if (!realApi) {
+      return enableSim('no HID bridge in this browser preview — simulation stays on');
+    }
+    try {
+      const r = await realApi.connect();
+      if (!r || !r.ok || !r.cols || !r.cols.includes('col06')) {
+        const msg = (r && r.error) ? r.error : 'keyboard collections not found';
+        return enableSim('keyboard not reachable (' + msg + ')');
+      }
+      state.connected = true;
+      state.simulated = false;
+      setChip('real');
+      log('connected — HID collections: ' + r.cols.join(', '));
+      await refreshFromDevice();
+      return true;
+    } catch (e) {
+      return enableSim('connect failed: ' + e.message);
+    }
+  }
 
-async function readCfgBytes() {
-  const r = await window.api.readConfig();
-  if (!r.ok) throw new Error(r.error);
-  return r.data;
-}
+  async function refreshFromDevice() {
+    try {
+      const c = await backend().readConfig();
+      if (!c || !c.ok) throw new Error((c && c.error) || 'read failed');
+      applyConfig(c.data);
+      const k = await backend().readKeymap();
+      if (k && k.ok && k.data && k.data.length >= P.KEYMAP_LEN) {
+        state.keymap = k.data;
+        applyKeymap(k.data);
+      }
+      log('read: mode 0x' + hex2(state.mode) + ' · bri ' + state.brightness + ' · speed ' + state.speed + ' · dir ' + state.direction);
+    } catch (e) {
+      log('read failed: ' + e.message);
+    }
+  }
 
-async function sendCfg(mode, bri, spd, dir) {
-  const payload = new Array(41).fill(0);
-  payload[0] = mode; payload[1] = bri; payload[2] = spd; payload[3] = dir;
-  const r = await window.api.writeConfig(payload);
-  if (!r.ok) throw new Error(r.error);
-}
+  /* ---------------- config <-> UI ---------------- */
+  function applyConfig(data) {
+    const parsed = P.parseConfig(data);
+    state.cfg = parsed.raw;
+    state.mode = parsed.mode;
+    state.brightness = parsed.brightness;
+    state.speed = parsed.speed;
+    state.direction = parsed.direction;
+    syncControls();
+    updatePreviewLoop();
+  }
 
-async function applyFromUi() {
-  const mode = Number($("modeGrid").dataset.mode ?? 2);
-  try {
-    await sendCfg(mode, Number($("brightness").value), Number($("speed").value), Number($("direction").value));
-    const now = await readCfgBytes();
-    log(`applied: mode 0x${now[1].toString(16)} bri ${now[2]} spd ${now[3]} dir ${now[4]}`);
-  } catch (e) { log("apply failed: " + e.message); }
-}
+  function setLocal(v) {
+    state.mode = Number(v.mode) & 0xff;
+    state.brightness = clamp(v.brightness, 0, 4);
+    state.speed = clamp(v.speed, 0, 5);
+    state.direction = clamp(v.direction, 0, 3);
+    syncControls();
+    updatePreviewLoop();
+  }
 
-async function readConfigToUi() {
-  try {
-    const c = await readCfgBytes();
-    const mode = c[1] === 0xff ? 2 : c[1];
-    $("modeGrid").dataset.mode = mode;
-    document.querySelectorAll("#modeGrid button").forEach((b) =>
-      b.classList.toggle("active", Number(b.dataset.v) === c[1]));
-    const bri = c[2] > 4 ? 4 : c[2];
-    $("brightness").value = bri;
-    $("briVal").textContent = bri;
-    $("speed").value = c[3];
-    $("spdVal").textContent = c[3];
-    $("direction").value = c[4];
-    log(`read: mode 0x${c[1].toString(16)} bri ${c[2]} spd ${c[3]} dir ${c[4]}`);
-  } catch (e) { log("read failed: " + e.message); }
-}
+  function syncControls() {
+    els.brightness.value = String(state.brightness);
+    els.briVal.textContent = String(state.brightness);
+    els.speed.value = String(state.speed);
+    els.spdVal.textContent = String(state.speed);
+    els.direction.value = String(state.direction);
 
-async function loadKeymap() {
-  try {
-    const r = await window.api.readKeymap();
-    if (!r.ok) throw new Error(r.error);
-    const bytes = r.data;
+    const mi = P.MODE_BY_VALUE[state.mode];
+    els.modePill.innerHTML = 'Mode <b>0x' + hex2(state.mode) + '</b>' + (mi ? ' · ' + esc(mi.name) : '');
+    els.briPill.innerHTML = 'Brightness <b>' + state.brightness + '</b>';
+    els.spdPill.innerHTML = 'Speed <b>' + state.speed + '</b>';
+    els.dirPill.innerHTML = 'Direction <b>' + state.direction + '</b>';
+
+    modeBtns.forEach((b, v) => {
+      const on = v === state.mode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    presetBtns.forEach((b, id) => {
+      const p = P.PRESETS.find((x) => x.id === id);
+      const on = p && p.mode === state.mode && p.brightness === state.brightness &&
+        p.speed === state.speed && p.direction === state.direction;
+      b.classList.toggle('active', !!on);
+    });
+  }
+
+  function buildPayload(v) {
+    const payload = new Array(P.CFG_LEN - 1).fill(0);
+    payload[0] = Number(v.mode) & 0xff;
+    payload[1] = clamp(v.brightness, 0, 4);
+    payload[2] = clamp(v.speed, 0, 5);
+    payload[3] = clamp(v.direction, 0, 3);
+    return payload;
+  }
+
+  async function pushEffect(v, label) {
+    setLocal(v);
+    try {
+      const r = await backend().writeConfig(buildPayload(v));
+      if (!r || !r.ok) throw new Error((r && r.error) || 'write failed');
+      const c = await backend().readConfig();
+      if (c && c.ok) applyConfig(c.data);
+      log((label ? label + ' → ' : '') + 'mode 0x' + hex2(v.mode) + ' · bri ' + v.brightness + ' · speed ' + v.speed + ' · dir ' + v.direction);
+    } catch (e) {
+      log('apply failed: ' + e.message);
+    }
+  }
+
+  /* ---------------- keymap ---------------- */
+  function applyKeymap(raw) {
+    let table;
+    try { table = P.parseKeymapReport(raw); } catch (e) { return; }
     const byUsage = {};
-    for (let k = 0; k < SLOTS; k++) {
-      const usage = bytes[2 + 4 * k];
-      if (usage) byUsage[usage] = k;
+    table.forEach((row, slot) => { if (row.usage) byUsage[row.usage] = slot; });
+    P.LAYOUT.forEach((entry, i) => {
+      if (entry[0] !== null && byUsage[entry[0]] !== undefined) layoutSlots[i] = byUsage[entry[0]];
+    });
+    refreshSlotElements();
+    const mapped = Object.keys(byUsage).length;
+    dbg('keymap: ' + mapped + ' keys mapped');
+  }
+
+  function refreshSlotElements() {
+    keyEls.forEach((k, i) => {
+      k.slot = layoutSlots[i];
+      k.el.dataset.slot = String(k.slot);
+      k.el.title = k.label + ' · slot ' + k.slot + (P.LAYOUT[i][0] ? ' · usage 0x' + hex2(P.LAYOUT[i][0]) : '');
+    });
+    buildExtraSlots();
+  }
+
+  /* ---------------- keyboard DOM ---------------- */
+  function buildKeyboard() {
+    els.keyboard.innerHTML = '';
+    keyEls.length = 0;
+    P.LAYOUT.forEach((entry, i) => {
+      const [usage, , label, row, col, width] = entry;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'key';
+      b.textContent = label;
+      b.style.gridRow = String(row + 1);
+      b.style.gridColumn = (col + 1) + ' / span ' + width;
+      b.dataset.slot = String(layoutSlots[i]);
+      b.setAttribute('aria-label', label + ' key — click to paint');
+      b.addEventListener('click', () => onKeyClick(i));
+      els.keyboard.appendChild(b);
+      keyEls.push({ el: b, row: row, col: col, label: label, slot: layoutSlots[i] });
+    });
+    buildExtraSlots();
+  }
+
+  function buildExtraSlots() {
+    if (!els.extraSlots) return;
+    els.extraSlots.innerHTML = '';
+    extraEls.length = 0;
+    const used = new Set(layoutSlots);
+    for (let k = 0; k < P.TOTAL_SLOTS; k++) {
+      if (used.has(k)) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'extra';
+      b.textContent = String(k);
+      b.dataset.slot = String(k);
+      b.title = 'slot ' + k + ' (unmapped) — click to paint';
+      b.addEventListener('click', () => paintSlot(k, els.brush.value, true));
+      els.extraSlots.appendChild(b);
+      extraEls.push({ el: b, slot: k });
     }
-    for (const ent of LAYOUT) {
-      if (ent[0] !== null && byUsage[ent[0]] !== undefined) ent[1] = byUsage[ent[0]];
+    if (els.extraCount) els.extraCount.textContent = '(' + extraEls.length + ')';
+  }
+
+  /* ---------------- painting ---------------- */
+  async function onKeyClick(i) {
+    const k = keyEls[i];
+    if (!k) return;
+    await paintSlot(k.slot, els.brush.value, true);
+  }
+
+  async function paintSlot(slot, color, ensureCustom) {
+    if (ensureCustom && state.mode !== 0x14) {
+      await pushEffect({ mode: 0x14, brightness: state.brightness, speed: state.speed, direction: state.direction }, 'custom mode');
     }
+    state.slotColors[slot] = color;
+    setPaintStatus('painted slot ' + slot + ' — press Send to keyboard to stream');
+    updatePreviewLoop();
+  }
+
+  function setPaintStatus(msg) { if (els.paintStatus) els.paintStatus.textContent = msg; }
+
+  async function fillAll() {
+    const c = els.brush.value;
+    for (let k = 0; k < P.TOTAL_SLOTS; k++) state.slotColors[k] = c;
+    if (state.mode !== 0x14) await pushEffect({ mode: 0x14, brightness: state.brightness, speed: state.speed, direction: state.direction }, 'custom mode');
+    setPaintStatus('filled all 126 slots — press Send to keyboard to stream');
+    updatePreviewLoop();
+  }
+
+  function clearAll() {
+    for (let k = 0; k < P.TOTAL_SLOTS; k++) state.slotColors[k] = '#000000';
+    setPaintStatus('cleared all slots');
+    updatePreviewLoop();
+  }
+
+  async function sendColors() {
+    setPaintStatus('streaming 3 × 42 keys…');
+    try {
+      const rgb = state.slotColors.map(P.hexToRgb);
+      const chunks = P.buildRgbChunks(rgb);
+      for (let i = 0; i < chunks.length; i++) {
+        const r = await backend().streamChunk(chunks[i]);
+        if (!r || !r.ok) throw new Error((r && r.error) || 'stream failed');
+      }
+      const c = await backend().readConfig();
+      if (c && c.ok) applyConfig(c.data);
+      setPaintStatus('streamed 3 × 42 keys ✓ — firmware stores the palette but renders it dark (brightness byte flips to 0xFF)');
+      log('streamed custom palette (3 chunks, 126 slots)');
+    } catch (e) {
+      setPaintStatus('stream failed: ' + e.message);
+      log('stream failed: ' + e.message);
+    }
+  }
+
+  /* ---------------- controls builders ---------------- */
+  function modeDot(v) {
+    switch (v) {
+      case 0x01: return 'linear-gradient(135deg,#7dd3fc,#c4b5fd,#f9a8d4)';
+      case 0x02: return '#2b3346';
+      case 0x03: return 'linear-gradient(135deg,#f87171,#facc15,#4ade80,#60a5fa)';
+      case 0x04: return 'conic-gradient(#f87171,#facc15,#4ade80,#38bdf8,#a78bfa,#f472b6,#f87171)';
+      case 0x05: return 'linear-gradient(135deg,#a5f3fc,#99f6e4)';
+      case 0x06: return 'linear-gradient(135deg,#93c5fd,#f0abfc)';
+      case 0x07: return 'radial-gradient(circle at 30% 30%,#c084fc,#1e1b4b)';
+      case 0x08: return 'linear-gradient(135deg,#fb7185,#fde047,#4ade80,#38bdf8)';
+      case 0x14: return 'linear-gradient(135deg,#38bdf8,#8b5cf6)';
+      default: return '#475569';
+    }
+  }
+
+  function buildModeButtons() {
+    els.modeGrid.innerHTML = '';
+    modeBtns.clear();
+    P.MODES.forEach((m) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mode-btn';
+      b.dataset.mode = String(m.v);
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', 'false');
+      b.innerHTML =
+        '<span class="m-title"><span class="m-dot" style="background:' + modeDot(m.v) + '"></span>' + esc(m.name) + '</span>' +
+        '<code>0x' + hex2(m.v) + ' · ' + esc(m.key) + '</code>' +
+        '<small>' + esc(m.sub) + '</small>';
+      b.addEventListener('click', () => pushEffect(Object.assign({}, controls(), { mode: m.v }), m.name));
+      els.modeGrid.appendChild(b);
+      modeBtns.set(m.v, b);
+    });
+  }
+
+  function presetSwatch(p) {
+    return modeDot(p.mode);
+  }
+
+  function buildPresets() {
+    els.presetRow.innerHTML = '';
+    presetBtns.clear();
+    P.PRESETS.forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'preset';
+      b.dataset.preset = p.id;
+      b.innerHTML = '<span class="swatch" style="background:' + presetSwatch(p) + '"></span>' + esc(p.name);
+      b.title = p.name + ' — mode 0x' + hex2(p.mode) + ', brightness ' + p.brightness + ', speed ' + p.speed + ', direction ' + p.direction;
+      b.addEventListener('click', () => pushEffect({
+        mode: p.mode, brightness: p.brightness, speed: p.speed, direction: p.direction
+      }, 'preset ' + p.name));
+      els.presetRow.appendChild(b);
+      presetBtns.set(p.id, b);
+    });
+  }
+
+  /* ---------------- live preview (approximation of optical results) ---------------- */
+  const SPEED_RATES = [2.2, 1.6, 1.15, 0.85, 0.6, 0.42]; // speed 0 fastest .. 5 slowest
+  const startAt = performance.now();
+  let rafId = 0;
+  let lastPaintAt = 0;
+
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    s = Math.max(0, Math.min(100, s)) / 100;
+    l = Math.max(0, Math.min(100, l)) / 100;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+
+  function previewColor(mode, t, row, col, idx, slot, painted) {
+    const bri = state.brightness;
+    const dim = bri / 4;
+    if (mode === 0x14) {
+      const rgb = P.hexToRgb(painted || '#000000');
+      const k = bri === 0 ? 0.16 : 0.58 + 0.42 * dim;
+      return rgb.map((v) => Math.round(v * k));
+    }
+    if (mode === 0x02 || bri === 0) return [9, 11, 19];
+    const dir = state.direction;
+    const dsign = dir % 2 === 0 ? 1 : -1;
+    const skew = dir >= 2 ? row * 16 : 0;
+    const tt = t * (SPEED_RATES[state.speed] || 1);
+    let h, s, l;
+    switch (mode) {
+      case 0x01: // pastel wave
+        h = 190 + 110 * (0.5 + 0.5 * Math.sin((col * 4.2 + skew + row * 22) * 0.10 - dsign * tt * 1.15));
+        s = 64; l = 52 + 16 * dim;
+        break;
+      case 0x03: // vivid fixed rainbow
+        h = col * 5.5 + row * 38 + idx * 3.7; s = 88; l = 40 + 20 * dim;
+        break;
+      case 0x04: // cycling rainbow
+        h = col * 4.6 + row * 26 + dsign * tt * 72; s = 88; l = 40 + 20 * dim;
+        break;
+      case 0x05: { // soft breathe (pastel pulse)
+        h = 188 + 112 * (0.5 + 0.5 * Math.sin((col * 2.6 + row * 24 + skew) * 0.085 + 0.6));
+        s = 54;
+        const pulse = 0.72 + 0.28 * Math.sin(tt * 1.8 + col * 0.07 + row * 0.4);
+        l = (32 + 24 * pulse) * (0.55 + 0.45 * dim);
+        break;
+      }
+      case 0x06: // rainbow fixed (saved palette)
+        h = col * 5.2 + row * 30 + idx * 2.1; s = 74; l = 40 + 18 * dim;
+        break;
+      case 0x07: { // reactive: dark with sparse purple decaying glows
+        const phase = tt * 0.55 + ((idx * 7.31 + slot * 3.17) % 6.283);
+        let glow = Math.pow(Math.max(0, Math.sin(phase * 2.3 + (idx % 7))), 10);
+        glow = Math.max(glow, Math.pow(Math.max(0, Math.sin(phase * 3.1 + (idx % 5) * 1.7)), 18));
+        if (glow < 0.1) return [9, 10, 20];
+        return hslToRgb(272 + 20 * glow, 86, (16 + 48 * glow) * (0.42 + 0.58 * dim));
+      }
+      case 0x08: // bright rainbow
+        h = col * 5.2 + row * 32 + idx * 3.1; s = 96; l = 46 + 18 * dim;
+        break;
+      default:
+        return [24, 30, 50];
+    }
+    return hslToRgb(h, s, l);
+  }
+
+  function applyKeyColor(el, rgb) {
+    const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    el.style.backgroundColor = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
+    el.classList.toggle('lit', lum > 72);
+    el.style.setProperty('--glow', lum > 36
+      ? 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + Math.min(0.5, lum / 340).toFixed(2) + ')'
+      : 'transparent');
+  }
+
+  function modeGlow(mode, t) {
+    switch (mode) {
+      case 0x01: return 'radial-gradient(closest-side, rgba(56,189,248,0.24), rgba(167,139,250,0.14) 55%, transparent 76%)';
+      case 0x04: {
+        const hue = (t * 36) % 360;
+        return 'radial-gradient(closest-side, hsla(' + hue + ',90%,62%,0.32), hsla(' + ((hue + 90) % 360) + ',85%,58%,0.16) 55%, transparent 76%)';
+      }
+      case 0x05: return 'radial-gradient(closest-side, rgba(45,212,191,0.22), rgba(56,189,248,0.12) 55%, transparent 76%)';
+      case 0x07: return 'radial-gradient(closest-side, rgba(168,85,247,0.26), rgba(236,72,153,0.10) 55%, transparent 76%)';
+      case 0x03: case 0x06:
+        return 'radial-gradient(closest-side, rgba(244,114,182,0.16), rgba(56,189,248,0.14) 55%, transparent 76%)';
+      case 0x08: return 'radial-gradient(closest-side, rgba(56,189,248,0.26), rgba(244,114,182,0.18) 55%, transparent 76%)';
+      case 0x14: return 'radial-gradient(closest-side, rgba(139,92,246,0.24), rgba(56,189,248,0.12) 55%, transparent 76%)';
+      default: return 'radial-gradient(closest-side, rgba(30,41,59,0.5), transparent 75%)';
+    }
+  }
+
+  function paintPreview(t) {
+    const mode = state.mode;
+    keyEls.forEach((k, idx) => {
+      applyKeyColor(k.el, previewColor(mode, t, k.row, k.col, idx, k.slot, state.slotColors[k.slot]));
+    });
+    extraEls.forEach((x) => {
+      applyKeyColor(x.el, previewColor(mode, t, 6, 8 + (x.slot % 58), x.slot, x.slot, state.slotColors[x.slot]));
+    });
+    if (els.kbdGlow) els.kbdGlow.style.background = modeGlow(mode, t);
+  }
+
+  function isAnimated() {
+    return !state.paused && !reducedMotion && state.brightness > 0 && [0x01, 0x04, 0x05, 0x07].indexOf(state.mode) !== -1;
+  }
+
+  function frame(now) {
+    rafId = 0;
+    if (!isAnimated()) return;
+    if (now - lastPaintAt >= 33) {
+      lastPaintAt = now;
+      paintPreview((now - startAt) / 1000);
+    }
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function updatePreviewLoop() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    paintPreview(isAnimated() ? (performance.now() - startAt) / 1000 : 0.35);
+    if (isAnimated()) rafId = requestAnimationFrame(frame);
+  }
+
+  /* ---------------- wiring ---------------- */
+  function wireEvents() {
+    els.connectBtn.addEventListener('click', () => { connectReal(); });
+    els.simBtn.addEventListener('click', () => enableSim('switched to simulation'));
+
+    els.brightness.addEventListener('input', () => {
+      state.brightness = Number(els.brightness.value);
+      syncControls();
+      updatePreviewLoop();
+    });
+    els.brightness.addEventListener('change', () => pushEffect(controls(), 'brightness'));
+    els.speed.addEventListener('input', () => {
+      state.speed = Number(els.speed.value);
+      syncControls();
+      updatePreviewLoop();
+    });
+    els.speed.addEventListener('change', () => pushEffect(controls(), 'speed'));
+    els.direction.addEventListener('change', () => pushEffect(Object.assign({}, controls(), { direction: Number(els.direction.value) }), 'direction'));
+
+    document.querySelectorAll('[data-act]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const act = b.dataset.act;
+        if (act === 'off') pushEffect({ mode: 0x02, brightness: 0, speed: 3, direction: 3 }, 'stealth off');
+        else if (act === 'factory') pushEffect({ mode: 0x02, brightness: 1, speed: 3, direction: 3 }, 'factory default');
+        else if (act === 'refresh') refreshFromDevice();
+      });
+    });
+
+    els.motionBtn.addEventListener('click', () => {
+      state.paused = !state.paused;
+      els.motionBtn.textContent = state.paused ? 'Resume preview' : 'Pause preview';
+      els.motionBtn.setAttribute('aria-pressed', state.paused ? 'false' : 'true');
+      updatePreviewLoop();
+    });
+
+    els.fillAll.addEventListener('click', fillAll);
+    els.clearAll.addEventListener('click', clearAll);
+    els.sendBtn.addEventListener('click', sendColors);
+  }
+
+  /* ---------------- init ---------------- */
+  async function init() {
+    buildModeButtons();
+    buildPresets();
     buildKeyboard();
-    log(`keymap loaded: ${Object.keys(byUsage).length} keys mapped`);
-  } catch (e) { log("keymap read failed: " + e.message); }
-}
-
-/* ---------- painter ---------- */
-async function streamColors() {
-  const flat = [];
-  for (let k = 0; k < SLOTS; k++) {
-    const c = slotColors[k];
-    flat.push(parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16));
-  }
-  try {
-    for (let i = 0; i < 3; i++) {
-      const r = await window.api.streamChunk(flat.slice(i * PER * 3, (i + 1) * PER * 3));
-      if (!r.ok) throw new Error(r.error);
+    wireEvents();
+    if (reducedMotion) {
+      state.paused = true;
+      els.motionBtn.textContent = 'Preview paused (reduced motion)';
+      els.motionBtn.disabled = true;
+    } else {
+      els.motionBtn.setAttribute('aria-pressed', 'true');
     }
-    const bri = Number($("brightness").value);
-    await sendCfg(0x14, bri, Number($("speed").value), Number($("direction").value));
-    $("paintStatus").textContent = "streamed ✓ (note: this firmware revision stores but does not render streamed palettes)";
-  } catch (e) { $("paintStatus").textContent = "stream failed: " + e.message; }
-}
-
-function paintSlot(slot, color) {
-  if (slot === null || slot === undefined) return;
-  slotColors[slot] = color;
-  const cell = document.querySelector(`[data-slot="${slot}"]`);
-  if (cell) { cell.style.background = color; cell.classList.add("lit"); }
-}
-
-function buildKeyboard() {
-  const kb = $("keyboard");
-  kb.innerHTML = "";
-  const used = new Set();
-  LAYOUT.forEach(([u, slot, label, r, c, w]) => {
-    used.add(slot);
-    const el = document.createElement("div");
-    el.className = "key";
-    el.dataset.slot = slot;
-    el.style.gridRow = r + 1;
-    el.style.gridColumn = `${c + 1} / span ${w}`;
-    el.textContent = label;
-    el.title = `slot ${slot}${u ? " · usage 0x" + u.toString(16).padStart(2, "0") : ""}`;
-    el.onclick = () => paintSlot(slot, $("brush").value);
-    kb.appendChild(el);
-  });
-  const extra = $("extraSlots");
-  extra.innerHTML = "";
-  for (let k = 0; k < SLOTS; k++) {
-    if (used.has(k)) continue;
-    const el = document.createElement("div");
-    el.className = "extra";
-    el.dataset.slot = k;
-    el.textContent = "s" + k;
-    el.title = `slot ${k} (unmapped)`;
-    el.onclick = () => paintSlot(k, $("brush").value);
-    extra.appendChild(el);
+    setChip('off');
+    if (realApi) await connectReal();
+    else await enableSim('browser preview — simulated device');
+    syncControls();
+    updatePreviewLoop();
   }
-}
 
-/* ---------- UI wiring ---------- */
-function buildModeButtons() {
-  const grid = $("modeGrid");
-  grid.dataset.mode = 2;
-  for (const m of MODES) {
-    const b = document.createElement("button");
-    b.dataset.v = m.v;
-    b.innerHTML = `${m.name}<small>0x${m.v.toString(16)} · ${m.sub}</small>`;
-    b.onclick = async () => {
-      grid.dataset.mode = m.v;
-      document.querySelectorAll("#modeGrid button").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active");
-      await applyFromUi();
-    };
-    grid.appendChild(b);
-  }
-}
+  /* debugging / automation hook */
+  window.__k552 = {
+    get state() { return state; },
+    get sim() { return sim; },
+    pushEffect: pushEffect,
+    refreshFromDevice: refreshFromDevice,
+    enableSim: enableSim,
+    previewColor: previewColor
+  };
 
-window.addEventListener("DOMContentLoaded", () => {
-  buildModeButtons();
-  buildKeyboard();
-  $("connectBtn").onclick = connect;
-  $("brightness").oninput = () => { $("briVal").textContent = $("brightness").value; };
-  $("brightness").onchange = applyFromUi;
-  $("speed").oninput = () => { $("spdVal").textContent = $("speed").value; };
-  $("speed").onchange = applyFromUi;
-  $("direction").onchange = applyFromUi;
-  document.querySelectorAll(".quick").forEach((b) => {
-    b.onclick = async () => {
-      const act = b.dataset.act;
-      try {
-        if (act === "off") await sendCfg(6, 0, 3, 3);
-        if (act === "factory") await sendCfg(2, 1, 3, 3);
-        if (act === "refresh") await readConfigToUi();
-        log("quick action: " + act);
-      } catch (e) { log("action failed: " + e.message); }
-    };
-  });
-  $("fillAll").onclick = () => { for (let k = 0; k < SLOTS; k++) paintSlot(k, $("brush").value); };
-  $("clearAll").onclick = () => { for (let k = 0; k < SLOTS; k++) paintSlot(k, "#000000"); };
-  $("sendBtn").onclick = streamColors;
-});
+  window.addEventListener('DOMContentLoaded', init);
+})();
