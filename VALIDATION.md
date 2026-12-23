@@ -1,5 +1,11 @@
 # K552W-KR RGB Reverse Engineering — Status & Handoff
 
+> **2026-12-23 research note:** a vendor-driver decompile (dragonize) models `258a:002a` as a
+> BYK901 keyboard whose report-10 bytes 2/4 and report-11 meaning differ from the table below.
+> See [`RESEARCH-2026-12-23.md`](RESEARCH-2026-12-23.md) and `PROTOCOL.md` §11 — the optical
+> results here may describe a different firmware revision; re-test with `k552.py byk-info` /
+> `byk-light` when hardware is available.
+
 **Date:** 2026-11-18 · **Device:** Redragon K552W-KR (`258A:002A`, SinoWealth SH68F90A)
 
 ## Proven (firmware-verified, machine evidence)

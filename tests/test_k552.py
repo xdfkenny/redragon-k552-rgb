@@ -130,5 +130,70 @@ class TestPresetsAndSimulator(unittest.TestCase):
         self.assertIn("stealth", listing.stdout)
 
 
+class TestByk901ResearchProfile(unittest.TestCase):
+    """Alternative report-10/11 field map from the vendor driver decompile (see RESEARCH-2026-12-23.md)."""
+
+    def test_parse_and_apply_byk_fields(self) -> None:
+        cfg = k552.SimK552.default_config()
+        b = k552.parse_byk_config(cfg)
+        self.assertEqual((b["mode"], b["mode_name"], b["group"], b["speed"], b["brightness"]), (2, "Shadow disappear", 2, 3, 3))
+        self.assertFalse(b["custom"])
+        out = k552.apply_byk_effect(cfg, mode=4, group=99, speed=0, brightness=9)
+        self.assertEqual(out[1:5], bytes([4, 15, 1, 5]))
+        self.assertTrue(k552.parse_byk_config(out)["custom"])
+        self.assertEqual(out[0], k552.CFG_REPORT)
+        self.assertEqual(len(out), k552.CFG_LEN)
+
+    def test_group_mask_report_11(self) -> None:
+        pkt = k552.build_byk_group_mask(9, [6, 9, 15, 999, -1])
+        self.assertEqual(len(pkt), 127)
+        self.assertEqual((pkt[0], pkt[1]), (k552.KEY_RGB_REPORT, 9))
+        self.assertEqual(pkt[2 + 6], 7)
+        self.assertEqual(pkt[2 + 9], 7)
+        self.assertEqual(pkt[2 + 15], 7)
+        self.assertEqual(pkt[2 + 0], 0)
+        self.assertEqual(sum(1 for x in pkt[2:] if x == 7), 3)
+        empty = k552.build_byk_group_mask(0, [])
+        self.assertEqual(empty[1], 1)  # clamped to 1..15
+        sim = k552.SimK552()
+        self.assertTrue(sim.write_game_mask(pkt))
+        self.assertEqual(sim.last_mask[2 + 9], 7)
+        with self.assertRaises(ValueError):
+            sim.write_game_mask(pkt[:10])
+
+    def test_resolve_byk_slots_matches_default_custom_keys(self) -> None:
+        table = k552.parse_keymap_report(k552.build_sim_keymap())
+        slots = k552.resolve_byk_slots(table, ["esc", "w", "a", "s", "d", "up", "left", "down", "right"])
+        # dragonize KB75 gaoshou_keys group 0: Esc, W, A, S, D + arrows
+        self.assertEqual(sorted(slots), [6, 9, 14, 15, 21, 89, 94, 95, 101])
+        self.assertEqual(sorted(k552.resolve_byk_slots(table, ["0x04", "slot:6"])), [6, 9])
+        with self.assertRaises(ValueError):
+            k552.resolve_byk_slots(table, ["definitely-not-a-key"])
+
+    def test_cli_byk_commands_sim(self) -> None:
+        def run(*args):
+            return subprocess.run([sys.executable, str(ROOT / "k552.py"), "--sim", *args],
+                                  capture_output=True, text=True, check=False)
+
+        info = run("byk-info")
+        self.assertEqual(info.returncode, 0, info.stderr)
+        self.assertIn("BYK901", info.stdout)
+        self.assertIn("Shadow disappear", info.stdout)
+
+        light = run("byk-light", "--mode", "4", "--group", "9", "--speed", "1", "--brightness", "5")
+        self.assertEqual(light.returncode, 0, light.stderr)
+        self.assertIn("ok - BYK901 mode 4 (Gaming Special Key) group 9 speed 1 brightness 5", light.stdout)
+
+        game = run("byk-game", "9", "esc", "w", "a", "s", "d")
+        self.assertEqual(game.returncode, 0, game.stderr)
+        self.assertIn("lit 5 slot(s)", game.stdout)
+        self.assertIn("report 11", game.stdout)
+
+        restore_hex = "0a0409050500" + "00" * 36
+        restore = run("writecfg", restore_hex)
+        self.assertEqual(restore.returncode, 0, restore.stderr)
+        self.assertIn("read-back matches: True", restore.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

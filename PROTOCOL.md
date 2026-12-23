@@ -285,3 +285,47 @@ vendor 64-byte lighting packets over a transport that accepts them.
 Current delivered state: onboard modes/brightness/speed/direction fully
 controllable (Electron app + k552.py); stock firmware fully backed up and
 restorable; USB firmware switching (stock↔SMK) documented and verified.
+
+---
+
+## 11. RESEARCH UPDATE — 2026-12-23 (external prior art; NOT verified on this unit)
+
+Full notes and links: [`RESEARCH-2026-12-23.md`](RESEARCH-2026-12-23.md). While the keyboard
+was away, newer public reverse-engineering was reviewed; two items matter:
+
+1. **dragonize vendor-driver model (`BYK901`, `K552-KR`, 258a:002a).**
+   <https://github.com/vitormoreiradesenvolvedor/dragonize> models our exact id as a
+   BYK901 OemDrv keyboard (`src/models_data.rs` `KB75`, build `c755de9a`) and reports a
+   field map that *differs* from §2:
+
+   | byte (after id) | §2 map | dragonize BYK901 map |
+   |---|---|---|
+   | `[1]` | mode `0x01..0x14` | mode hw `1..9` (Steady, Shadow disappear, Breathing, **4 = Gaming Special Key (custom)**, Marquee effect, Diagonal transformation, Retro snake, Flowing light and color, Stars) |
+   | `[2]` | brightness 0–4 | colour group 1–15 |
+   | `[3]` | speed 0–5 | speed raw 1–5 |
+   | `[4]` | direction 0–3 | brightness raw 0–5 |
+
+   Report 11 in that model is **not** an RGB stream but a 127-byte group mask sent only in
+   hw mode 4 on a custom group: `[0x0B, group (1..15), 7 if matrix slot m lit else 0 × 125]`
+   (paintable wire groups 9..15, `paint_groups 0x7f00`; default group 0 keys = Esc, W, A, S,
+   D, arrows). Report 12 is a 1920-byte macro area (`0xc0`-byte records, 3 bytes/event,
+   10 buffers). The model comes from decompiled drivers/emulation, the project is in a
+   testing phase, and its only hardware-tested keyboard is a mouse — but the byte sizes
+   (42 / 127 / 1921) match our collections exactly. Our GoPro optical table in §2
+   disagrees, so this is a **hypothesis to test**, not a replacement.
+
+2. **SMK firmware v2** — the old §9 link moved to
+   <https://github.com/Scrollog/redragon-k552-smk-firmware>
+   (upstream <https://github.com/carlossless/smk> now lists `redragon-k552`).
+   Docs: `docs/keyboards/redragon-k552.md`, `redragon-k552-app.md`; Windows app
+   <https://github.com/Scrollog/redragon-k552-smk-app> (keys, Fn layers, effects,
+   **per-key colours**, macros). Version 2 is on a real **K552 ABNT2** (SH68F90A/BYK916):
+   firmware/flash read-back, SignalRGB colours, lock LEDs verified on hardware; app
+   commands/layers/macros tested in their emulator. Pins: rows P7.0–P7.3, P5.3, P5.4;
+   columns P5.0–P5.2, P3.5–P3.0, P2.5–P2.0, P1.5/P1.4; LED rows P6.x/P4.x/P0.x (see docs).
+   **Our unit is K552W-KR (Korean layout), not ABNT2** — do not flash the ABNT2 build
+   blindly; a KR layout + fresh verified backup would be required for a port.
+
+Our new offline-testable helpers live in `k552.py` (`byk-info`, `byk-light`, `byk-game`,
+`writecfg`, all with `--sim`) and `app/protocol.js` (`parseBykConfig`, `applyBykEffect`,
+`buildBykGroupMask`), with tests in `tests/`.
