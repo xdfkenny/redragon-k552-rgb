@@ -111,3 +111,34 @@ test('simulated device mirrors IPC responses and the custom-mode brightness quir
   assert.deepEqual(sim.getPalette()[0], [255, 0, 0]);
   assert.deepEqual(sim.getPalette()[1], [0, 0, 0]); // unpainted slot after the first
 });
+
+test('BYK901 research profile decodes report 10 and builds report-11 group masks', () => {
+  const cfg = P.defaultConfig();
+  const b = P.parseBykConfig(cfg);
+  assert.equal(b.mode, 2);
+  assert.equal(b.modeName, 'Shadow disappear');
+  assert.equal(b.group, 2);
+  assert.equal(b.speed, 3);
+  assert.equal(b.brightness, 3);
+  assert.equal(b.custom, false);
+
+  const out = P.applyBykEffect(cfg, { mode: 4, group: 99, speed: 0, brightness: 9 });
+  assert.deepEqual(out.slice(1, 5), [4, 15, 1, 5]);
+  assert.equal(out[0], P.CFG_REPORT);
+  assert.equal(out.length, P.CFG_LEN);
+  assert.equal(P.parseBykConfig(out).custom, true);
+
+  const pkt = P.buildBykGroupMask(9, [6, 9, 15, 999, -1]);
+  assert.equal(pkt.length, 127);
+  assert.equal(pkt[0], P.KEY_RGB_REPORT);
+  assert.equal(pkt[1], 9);
+  assert.equal(pkt[2 + 6], 7);
+  assert.equal(pkt[2 + 15], 7);
+  assert.equal(pkt[2 + 0], 0);
+  assert.equal(pkt.filter((x) => x === 7).length, 3);
+
+  const sim = P.createSimDevice();
+  assert.deepEqual(sim.writeMask(pkt.slice(0, 3)), { ok: false, error: 'bad BYK mask packet' });
+  assert.deepEqual(sim.writeMask(pkt), { ok: true });
+  assert.equal(sim.lastMask[2 + 9], 7);
+});

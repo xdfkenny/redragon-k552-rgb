@@ -27,6 +27,12 @@ CLI:
 Offline / no keyboard at hand:
   python k552.py --sim info           run any command against an in-memory simulated device
   python k552.py --sim preset cryo    works on macOS/Linux/CI without HID or the keyboard
+
+Vendor-driver (BYK901) research commands — experimental, read RESEARCH-2026-12-23.md first:
+  python k552.py byk-info             decode report 10 with the BYK901 field map next to the legacy one
+  python k552.py byk-light --mode 4 --group 9 --speed 3 --brightness 4
+  python k552.py byk-game 9 esc w a s d   set mode 4/group 9 + report 11 per-key group mask
+  python k552.py writecfg <42-byte-hex>   restore a saved config buffer exactly
 """
 import ctypes
 import sys
@@ -179,6 +185,117 @@ def parse_keymap_report(raw):
     return table
 
 
+# ---------------------------------------------------------------------------
+# BYK901 / SinoWealth OemDrv field map (dragonize driver decompile, 2026-12).
+# NOT verified on this unit yet — kept separate from the legacy EV2-style map
+# used by `info`, `mode`, `brightness`, ... See RESEARCH-2026-12-23.md.
+#   report 10 (42 B): [1] mode hw (1..9), [2] colour group (1..15),
+#                     [3] speed raw (1..5), [4] brightness raw (0..5)
+#   report 11 (127 B): [0]=0x0B, [1]=group (1..15), [2+m]=7 if matrix slot m
+#                     is lit in the custom ('Gaming Special Key') group, else 0
+#   report 12 (1921 B): macro area (0x780 bytes; 0xc0-byte records, 3 B/event)
+# ---------------------------------------------------------------------------
+BYK_MODES = {
+    1: "Steady", 2: "Shadow disappear", 3: "Breathing",
+    4: "Gaming Special Key", 5: "Marquee effect", 6: "Diagonal transformation",
+    7: "Retro snake", 8: "Flowing light and color", 9: "Stars",
+}
+BYK_CUSTOM_MODE = 4
+BYK_GROUP_COUNT = 15
+BYK_CUSTOM_GROUPS = (9, 10, 11, 12, 13, 14, 15)  # paint_groups 0x7f00 (wire group = idx+1)
+BYK_MATRIX = 0x7E
+BYK_DEFAULT_CUSTOM_KEYS = (0x29, 0x1A, 0x04, 0x16, 0x07, 0x52, 0x50, 0x51, 0x4F)  # Esc, W, A, S, D, arrows
+
+
+def parse_byk_config(cfg_bytes):
+    """Decode a 42-byte report-10 config with the BYK901 field map."""
+    cfg = bytes(cfg_bytes[:CFG_LEN])
+    if len(cfg) < CFG_LEN:
+        cfg += bytes(CFG_LEN - len(cfg))
+    mode = cfg[1]
+    return {
+        "mode": mode,
+        "mode_name": BYK_MODES.get(mode, f"0x{mode:02X}"),
+        "group": cfg[2],
+        "speed": cfg[3],
+        "brightness": cfg[4],
+        "custom": mode == BYK_CUSTOM_MODE,
+        "extra": cfg[5:CFG_LEN],
+    }
+
+
+def apply_byk_effect(cfg_bytes, *, mode=None, group=None, speed=None, brightness=None):
+    """Return a 42-byte config with BYK901 fields applied (clamped)."""
+    cfg = bytearray(cfg_bytes[:CFG_LEN])
+    if len(cfg) < CFG_LEN:
+        cfg.extend(bytes(CFG_LEN - len(cfg)))
+    if mode is not None:
+        cfg[1] = int(mode) & 0xFF
+    if group is not None:
+        cfg[2] = max(1, min(BYK_GROUP_COUNT, int(group)))
+    if speed is not None:
+        cfg[3] = max(1, min(5, int(speed)))
+    if brightness is not None:
+        cfg[4] = max(0, min(5, int(brightness)))
+    return bytes(cfg)
+
+
+def build_byk_group_mask(group, slots):
+    """Build the 127-byte report-11 group mask: [0x0B, group, 7/0 for slots 0..124]."""
+    group = max(1, min(BYK_GROUP_COUNT, int(group)))
+    lit = sorted({int(s) for s in (slots or []) if 0 <= int(s) < BYK_MATRIX - 1})
+    pkt = bytearray(BYK_MATRIX + 1)
+    pkt[0] = KEY_RGB_REPORT
+    pkt[1] = group
+    for slot in lit:
+        pkt[2 + slot] = 7
+    return bytes(pkt)
+
+
+def resolve_byk_slots(keymap_table, tokens):
+    """Map key names ('a', 'esc', 'up'), hex usages ('0x04') or 'slot:N' to matrix slots."""
+    by_usage = {}
+    for slot, (usage, _aux) in enumerate(keymap_table):
+        if usage and usage not in by_usage:
+            by_usage[usage] = slot
+    name_to_usage = {}
+    for usage, name in KBD_NAMES.items():
+        name_to_usage.setdefault(name.lower(), usage)
+    slots = set()
+    for tok in tokens:
+        t = str(tok).strip().lower()
+        if not t:
+            continue
+        if t.startswith("slot:"):
+            slots.add(int(t.split(":", 1)[1], 0))
+            continue
+        if t.startswith("0x"):
+            usage = int(t, 16)
+        else:
+            usage = name_to_usage.get(t)
+            if usage is None:
+                raise ValueError(f"unknown key {tok!r}")
+        if usage not in by_usage:
+            raise ValueError(f"key {tok!r} (usage 0x{usage:02X}) not in the live keymap")
+        slots.add(by_usage[usage])
+    if not slots:
+        raise ValueError("no keys given")
+    bad = [x for x in slots if not 0 <= x < BYK_MATRIX - 1]
+    if bad:
+        raise ValueError(f"slot out of report-11 mask range: {bad}")
+    return slots
+
+
+def _flag_value(argv, name):
+    """Tiny --flag value helper for the experimental BYK901 commands."""
+    if name in argv:
+        i = argv.index(name)
+        if i + 1 >= len(argv):
+            raise ValueError(f"{name} needs a value")
+        return argv[i + 1]
+    return None
+
+
 # Default slot -> HID usage map from the recovered TKL layout (used by the simulator).
 DEFAULT_SLOT_USAGE = {
     1: 0x35, 2: 0x2b, 3: 0x39, 6: 0x29, 7: 0x1e, 8: 0x14, 9: 0x04, 10: 0x1d, 12: 0x3a,
@@ -284,6 +401,10 @@ class K552:
     def custom_solid(self, rgb):
         self.set_custom_colors([rgb] * TOTAL_SLOTS)
 
+    def write_game_mask(self, packet):
+        """Write a full 127-byte BYK901 report-11 group mask (includes id at [0])."""
+        return self._set(self.h_rgb, KEY_RGB_REPORT, bytes(packet), KEY_RGB_LEN)
+
     # ---- keymap (COL05 / report 9) ----
     def read_keymap(self):
         return self._get(self.h_map, KEYMAP_REPORT, KEYMAP_LEN)
@@ -305,6 +426,7 @@ class SimK552:
         self._keymap = build_sim_keymap()
         self.palette = [(0, 0, 0)] * TOTAL_SLOTS
         self._chunk_cursor = 0
+        self.last_mask = None
 
     @staticmethod
     def default_config():
@@ -354,6 +476,13 @@ class SimK552:
 
     def custom_solid(self, rgb):
         return self.set_custom_colors([tuple(rgb)] * TOTAL_SLOTS)
+
+    def write_game_mask(self, packet):
+        pkt = bytes(packet)
+        if len(pkt) != KEY_RGB_LEN or pkt[0] != KEY_RGB_REPORT:
+            raise ValueError(f"BYK mask must be {KEY_RGB_LEN} bytes starting with report {KEY_RGB_REPORT}")
+        self.last_mask = pkt
+        return True
 
     def read_keymap(self):
         return bytes(self._keymap)
@@ -436,6 +565,63 @@ def main():
                 else:
                     p = PRESETS[name]
                     print(f"ok - preset {name} ({p['label']}): mode 0x{p['mode']:02X} bri {p['brightness']} speed {p['speed']} dir {p['direction']}")
+        elif cmd == "byk-info":
+            cfg = kb.read_config()
+            b = parse_byk_config(cfg)
+            print(f"config      : {cfg.hex(' ')}")
+            print(f"legacy EV2  : mode 0x{cfg[1]:02X} ({mode_name(cfg[1])}), byte2 {cfg[2]}, speed {cfg[3]}, dir {cfg[4]}")
+            print(f"BYK901      : mode {b['mode']} ({b['mode_name']}), group {b['group']}, speed {b['speed']}, brightness {b['brightness']}")
+            print(f"custom mode : {b['custom']} (paintable wire groups: {BYK_CUSTOM_GROUPS[0]}..{BYK_CUSTOM_GROUPS[-1]})")
+        elif cmd == "byk-light":
+            try:
+                orig = kb.read_config()
+                cfg = apply_byk_effect(
+                    orig,
+                    mode=_flag_value(args, "--mode"), group=_flag_value(args, "--group"),
+                    speed=_flag_value(args, "--speed"), brightness=_flag_value(args, "--brightness"),
+                )
+                if cfg == orig:
+                    print("nothing to change — pass --mode / --group / --speed / --brightness")
+                else:
+                    print("original   :", orig.hex(" "), "(restore: python k552.py writecfg <hex>)")
+                    kb.write_config(cfg)
+                    r = parse_byk_config(kb.read_config())
+                    print(f"ok - BYK901 mode {r['mode']} ({r['mode_name']}) group {r['group']} speed {r['speed']} brightness {r['brightness']}")
+            except (ValueError, TypeError) as exc:
+                print(f"error: {exc}")
+        elif cmd == "byk-game":
+            if len(args) < 3:
+                print("usage: k552.py [--sim] byk-game <group 1-15> <key...>   (e.g. byk-game 9 esc w a s d)")
+            else:
+                try:
+                    group = int(args[1], 0)
+                    if group not in BYK_CUSTOM_GROUPS:
+                        print(f"warning: group {group} — paint_groups 0x7f00 exposes wire groups {BYK_CUSTOM_GROUPS}" )
+                    slots = resolve_byk_slots(kb.keymap_table(), args[2:])
+                    orig = kb.read_config()
+                    print("original   :", orig.hex(" "), "(restore: python k552.py writecfg <hex>)")
+                    kb.write_config(apply_byk_effect(orig, mode=BYK_CUSTOM_MODE, group=group))
+                    pkt = build_byk_group_mask(group, slots)
+                    kb.write_game_mask(pkt)
+                    print(f"ok - BYK901 custom mode 4, group {group}: lit {len(slots)} slot(s) {sorted(slots)}")
+                    print(f"report 11  : {pkt[:16].hex(' ')} ... ({sum(1 for b in pkt[2:] if b)} keys lit of {len(pkt) - 2})")
+                except (ValueError, TypeError) as exc:
+                    print(f"error: {exc}")
+        elif cmd == "writecfg":
+            if len(args) < 2:
+                print("usage: k552.py [--sim] writecfg <42-byte config hex>")
+            else:
+                try:
+                    data = bytes.fromhex(args[1].replace(" ", ""))
+                except ValueError as exc:
+                    print(f"error: bad hex: {exc}")
+                else:
+                    if len(data) != CFG_LEN:
+                        print(f"error: expected {CFG_LEN} bytes, got {len(data)}")
+                    else:
+                        kb.write_config(data)
+                        back = kb.read_config()
+                        print("ok - written:", back.hex(" "), "| read-back matches:", back == data)
         elif cmd == "keymap":
             for k, (usage, aux) in enumerate(kb.keymap_table()):
                 name = KBD_NAMES.get(usage, f"?{usage:02X}") if usage else "-"

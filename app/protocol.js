@@ -176,6 +176,59 @@
     return map;
   }
 
+  /* -------------------------------------------------------------------------
+     BYK901 research profile (dragonize vendor-driver decompile, 2026-12).
+     Not verified on this unit; kept alongside the legacy field map so the CLI
+     and tests can probe both hypotheses. See RESEARCH-2026-12-23.md.
+       report 10 [1] mode hw (1..9), [2] colour group (1..15), [3] speed
+       raw (1..5), [4] brightness raw (0..5); report 11 (127 B) =
+       [0x0B, group, 7/0 for matrix slots 0..124].
+     ------------------------------------------------------------------------- */
+  const BYK_MODES = [
+    { hw: 1, name: 'Steady' }, { hw: 2, name: 'Shadow disappear' },
+    { hw: 3, name: 'Breathing' }, { hw: 4, name: 'Gaming Special Key' },
+    { hw: 5, name: 'Marquee effect' }, { hw: 6, name: 'Diagonal transformation' },
+    { hw: 7, name: 'Retro snake' }, { hw: 8, name: 'Flowing light and color' },
+    { hw: 9, name: 'Stars' }
+  ];
+  const BYK_CUSTOM_MODE = 4;
+  const BYK_GROUP_COUNT = 15;
+  const BYK_CUSTOM_GROUPS = [9, 10, 11, 12, 13, 14, 15]; // paint_groups 0x7f00
+  const BYK_MATRIX = 0x7e;
+
+  function parseBykConfig(cfgBytes) {
+    const c = Array.from(cfgBytes || []);
+    while (c.length < CFG_LEN) c.push(0);
+    const look = BYK_MODES.find(function (m) { return m.hw === c[1]; });
+    return {
+      mode: c[1], modeName: look ? look.name : '0x' + c[1].toString(16).toUpperCase().padStart(2, '0'),
+      group: c[2], speed: c[3], brightness: c[4], custom: c[1] === BYK_CUSTOM_MODE
+    };
+  }
+
+  function applyBykEffect(cfgBytes, opts) {
+    opts = opts || {};
+    const c = Array.from(cfgBytes || []);
+    while (c.length < CFG_LEN) c.push(0);
+    if (opts.mode !== undefined && opts.mode !== null) c[1] = Number(opts.mode) & 0xff;
+    if (opts.group !== undefined && opts.group !== null) c[2] = clamp(opts.group, 1, BYK_GROUP_COUNT);
+    if (opts.speed !== undefined && opts.speed !== null) c[3] = clamp(opts.speed, 1, 5);
+    if (opts.brightness !== undefined && opts.brightness !== null) c[4] = clamp(opts.brightness, 0, 5);
+    return c.slice(0, CFG_LEN);
+  }
+
+  function buildBykGroupMask(group, slots) {
+    const g = clamp(group, 1, BYK_GROUP_COUNT);
+    const pkt = new Array(BYK_MATRIX + 1).fill(0);
+    pkt[0] = KEY_RGB_REPORT; // 11
+    pkt[1] = g;
+    (slots || []).forEach(function (slot) {
+      const n = Number(slot);
+      if (Number.isInteger(n) && n >= 0 && n < BYK_MATRIX - 1) pkt[2 + n] = 7;
+    });
+    return pkt;
+  }
+
   /* 42-byte factory-like config for the simulated device. */
   function defaultConfig() {
     const cfg = new Array(CFG_LEN).fill(0);
@@ -214,7 +267,14 @@
         if (cfg[1] === 0x14) cfg[2] = 0xff;
         return { ok: true };
       },
-      getPalette: function () { return palette.map(function (p) { return p.slice(); }); }
+      getPalette: function () { return palette.map(function (p) { return p.slice(); }); },
+      writeMask: function (packet) {
+        const pkt = Array.from(packet || []);
+        if (pkt.length !== KEY_RGB_LEN || pkt[0] !== KEY_RGB_REPORT) return { ok: false, error: 'bad BYK mask packet' };
+        this.lastMask = pkt.slice();
+        return { ok: true };
+      },
+      lastMask: null
     };
   }
 
@@ -229,6 +289,10 @@
     applyEffectToConfig: applyEffectToConfig, parseConfig: parseConfig,
     buildRgbChunks: buildRgbChunks, parseKeymapReport: parseKeymapReport,
     buildKeymapReport: buildKeymapReport, defaultSlotUsage: defaultSlotUsage,
-    defaultConfig: defaultConfig
+    defaultConfig: defaultConfig,
+    BYK_MODES: BYK_MODES, BYK_CUSTOM_MODE: BYK_CUSTOM_MODE, BYK_GROUP_COUNT: BYK_GROUP_COUNT,
+    BYK_CUSTOM_GROUPS: BYK_CUSTOM_GROUPS, BYK_MATRIX: BYK_MATRIX,
+    parseBykConfig: parseBykConfig, applyBykEffect: applyBykEffect,
+    buildBykGroupMask: buildBykGroupMask
   };
 });

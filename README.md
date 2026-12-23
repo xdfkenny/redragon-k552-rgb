@@ -122,6 +122,29 @@ Click **Connect keyboard** to open the live HID collections directly without a d
 
 ---
 
+## Research (2026-12-23)
+
+While the keyboard was away, newer public work was reviewed — see [`RESEARCH-2026-12-23.md`](RESEARCH-2026-12-23.md)
+and [`PROTOCOL.md`](PROTOCOL.md) §11:
+
+- **dragonize** (vendor-driver decompile) models `258a:002a` as a **BYK901** keyboard with a
+  different report-10 field map and a 127-byte **report-11 group mask** for custom
+  ("Gaming Special Key") per-key groups — a testable hypothesis, not yet confirmed on our unit.
+- **SMK firmware v2** (`Scrollog/redragon-k552-smk-firmware`, upstream `carlossless/smk`) now
+  documents the K552 ABNT2 with per-key RGB, layers and macros — our K552W-KR is a different
+  layout, so a port would need its own layout and a verified backup first.
+
+Test commands added (work offline with `--sim`; read-only info first, always restore with `writecfg`):
+
+```bash
+python k552.py byk-info
+python k552.py byk-light --mode 4 --group 9 --speed 3 --brightness 4
+python k552.py byk-game 9 esc w a s d
+python k552.py writecfg <42-byte hex>
+```
+
+---
+
 ## Known limitations
 
 > [!NOTE]
@@ -134,6 +157,7 @@ Click **Connect keyboard** to open the live HID collections directly without a d
 ## Documentation
 
 - [`PROTOCOL.md`](PROTOCOL.md) — HID topology, byte-level report layouts, and firmware notes.
+- [`RESEARCH-2026-12-23.md`](RESEARCH-2026-12-23.md) — BYK901 driver model, SMK v2, and other family prior art.
 - [`VALIDATION.md`](VALIDATION.md) — optical verification log.
 - [`app/README.md`](app/README.md) — Electron controller architecture.
 
